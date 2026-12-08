@@ -248,11 +248,15 @@ class XiaohongshuUploader(Uploader):
         找不到就报错不发布，免得两个系列混在一起。"""
         row = find(page, "collection_row")
         row.scroll_into_view_if_needed()
-        btn = find(page, "collection_button")
-        # 等合集列表加载完（按钮从「创建」变成「选择」）；一直是「创建」说明账号里没有合集，不能点，点了会新建
-        for _ in range(20):
-            if "选择" in btn.inner_text():
-                break
+        # 等合集列表加载完：加载前右边是另一个「创建」按钮（没有 collection-plugin-button），
+        # 加载完才换成「选择 ▾」。一直是「创建」说明账号里没有合集或没加载出来，不能点，点了会新建
+        btn = page.locator(SEL["collection_button"][0]).first
+        for _ in range(40):
+            try:
+                if btn.is_visible() and "选择" in btn.inner_text():
+                    break
+            except Exception:
+                pass
             page.wait_for_timeout(500)
         else:
             raise RuntimeError(f"账号里还没有合集，请先在 RedNote 里建好「{name}」（名字要一字不差）")
