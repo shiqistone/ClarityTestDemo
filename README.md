@@ -1,0 +1,87 @@
+# 视频上传自动化
+
+用 Playwright 驱动网页端，把本地视频批量发到小红书（已完成第一版），TikTok 计划接在同一套接口上。
+
+脚本在**你自己的电脑上**运行。登录靠你本人扫码，登录状态只存在本机的 `auth/` 目录里（已在 `.gitignore` 中，不会提交）。脚本不需要也不保存账号密码。
+
+## 安装
+
+需要 Python 3.10 或更新版本。
+
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows 用 .venv\Scripts\activate
+pip install -r requirements.txt
+playwright install chromium
+```
+
+## 使用
+
+**1. 登录一次（扫码）**
+
+```bash
+python -m uploader login xiaohongshu
+```
+
+会弹出浏览器，用小红书 App 扫码登录。登录成功后状态保存到 `auth/xiaohongshu.json`，以后不用再扫，失效时脚本会提示重新登录。
+
+**2. 写发布清单**
+
+把 `examples/posts.example.yaml` 复制成根目录下的 `posts.yaml`，改成你的视频、标题、正文、话题、封面和定时时间。先校验一下：
+
+```bash
+python -m uploader check posts.yaml
+```
+
+**3. 演练（默认，不会发布）**
+
+```bash
+python -m uploader upload xiaohongshu posts.yaml
+```
+
+脚本会上传视频，填好所有内容，截图存到 `logs/`，但**不点发布**，留着浏览器让你检查，按回车关闭。
+
+**4. 真正发布**
+
+```bash
+python -m uploader upload xiaohongshu posts.yaml --publish
+```
+
+## 清单字段
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `video` | 是 | 视频路径，相对于清单文件所在目录 |
+| `title` | 是 | 最多 20 字 |
+| `description` | 否 | 正文，最多 1000 字 |
+| `topics` | 否 | 话题列表，或者用逗号隔开，不用写 `#` |
+| `cover` | 否 | 自定义封面图片；不写就用平台默认封面 |
+| `schedule_at` | 否 | 定时发布，如 `2026-12-20 20:00`，需在 1 小时后到 14 天内；不写就立即发布 |
+
+文件开头的 `timezone`（默认 `Asia/Shanghai`）决定定时时间按哪个时区理解。
+
+## 出问题时
+
+- 失败时会在 `logs/` 留一张截图，并打印找不到的是哪个元素。
+- 小红书页面改版后，通常只需要改 `uploader/platforms/xiaohongshu.py` 顶部的 `SEL`（每个元素有几个候选定位）。
+- 加 `--slow 500` 可以放慢每一步，方便看清楚卡在哪里。
+
+## 目录结构
+
+```
+uploader/
+  __main__.py            命令行入口
+  config.py              读取和校验发布清单（可离线测试）
+  models.py              VideoPost：各平台共用的数据结构
+  platforms/
+    base.py              登录状态保存/复用、截图等公共逻辑
+    xiaohongshu.py       小红书创作者中心上传流程
+examples/posts.example.yaml
+tests/                   清单校验的单元测试（pytest）
+```
+
+## 已知限制
+
+- 页面定位参考公开教程和页面文案编写，尚未在真实账号上跑过，第一次使用时可能需要微调 `SEL`。
+- 一次运行里的多条视频是按顺序一条条发布的。平台对频繁发布可能有风控，建议每次不要太多。
+- 自动化操作可能不符合平台规则，请自行评估账号风险。

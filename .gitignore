@@ -1,0 +1,11 @@
+# 登录状态（含 Cookie），绝对不要提交
+auth/
+# 运行日志和截图
+logs/
+# 你自己的发布清单和素材
+posts.yaml
+media/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

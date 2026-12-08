@@ -1,0 +1,17 @@
+# 复制成项目根目录下的 posts.yaml 再改（posts.yaml 不会提交到 git）
+# 相对路径以这个文件所在目录为准
+timezone: Asia/Shanghai   # 定时发布按这个时区理解
+
+posts:
+  - video: media/demo1.mp4
+    title: 周末去海边拍的日落        # 最多 20 字
+    description: |
+      第一次用手机拍延时，效果比想象的好。
+      器材：手机 + 小三脚架
+    topics: [日落, 延时摄影, 周末去哪儿]   # 不用写 #
+    cover: media/demo1-cover.jpg          # 可选，不写就用平台默认封面
+    schedule_at: 2026-12-20 20:00         # 可选，不写就立即发布（1 小时后 ~ 14 天内）
+
+  - video: media/demo2.mp4
+    title: 三分钟学会手冲咖啡
+    topics: 咖啡, 手冲
