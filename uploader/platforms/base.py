@@ -86,5 +86,6 @@ class Uploader(ABC):
 
     # ---------- 上传 ----------
     @abstractmethod
-    def upload(self, posts: list[VideoPost], publish: bool) -> None:
+    def upload(self, posts: list[VideoPost], publish: bool, on_done=None) -> None:
+        """on_done(i)：第 i 条（从 0 数）成功提交后调用，用来记进度。"""
         ...

@@ -137,7 +137,9 @@ def load_manifest(path: Path, now: Optional[datetime] = None, check_files: bool 
 
         if video is not None and title:
             posts.append(VideoPost(video=video, title=title, description=desc,
-                                   topics=topics, cover=cover, schedule_at=schedule_at))
+                                   topics=topics, cover=cover, schedule_at=schedule_at,
+                                   ai_content=bool(item.get("ai_content")),
+                                   collection=(str(item["collection"]).strip() if item.get("collection") else None)))
 
     if errors:
         raise ConfigError("清单有问题：\n  - " + "\n  - ".join(errors))

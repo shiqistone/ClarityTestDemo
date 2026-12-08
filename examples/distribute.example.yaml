@@ -1,0 +1,33 @@
+# 多平台分发配置。复制成项目根目录下的 distribute.yaml 再改（distribute.yaml 不会提交到 git）。
+# 所有时间都按这个时区写和显示。
+timezone: Europe/Berlin
+queue: dist_queue.yaml          # 分发队列，自动生成，可以手改
+
+# 每个系列：从哪里读 YouTube 上传记录，要发到哪些平台，在各平台上放哪个合集
+series:
+  wanwu:
+    name: 万物有歌
+    source: D:\AI音乐制作\数学rap\发布          # 「发布」目录
+    platforms:
+      rednote:
+        collection: 万物有歌                    # 先在 RedNote 里建好这个合集，名字一字不差
+        topics: [万物有歌, 数学说唱, 数学]
+        ai_content: true                        # 勾选「笔记含AI合成内容」（歌是 Suno 生成的）
+      # 以后加 TikTok：在这里加 tiktok: {...}，再在下面 schedules 里加 tiktok 的排期
+
+  onenumbersky:
+    name: One Number Sky
+    source: D:\Remotion                         # Remotion 项目根目录
+    platforms:
+      rednote:
+        collection: One Number Sky
+        topics: [天文, 宇宙, 科普]
+        ai_content: false
+
+# 每个平台自己的排期，和 YouTube 的排期无关
+schedules:
+  rednote:
+    time: "13:00"                 # 每天一期，几点发（上面时区；德国 13:00 = 北京 20:00）
+    rotation: [wanwu, onenumbersky]   # 两个系列轮流；某个系列没货时用另一个补
+    start: 2026-12-10             # 从哪天开始排
+    not_before_youtube: true      # 不早于这支视频在 YouTube 公开的时间

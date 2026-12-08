@@ -36,8 +36,10 @@ SEL = {
                          "input[type=file][accept*='image']"],
     "cover_confirm": ["[role=dialog] button:has-text('确定')", "button:has-text('确定')",
                       "button:has-text('完成')"],
-    "schedule_toggle": ["text=定时发布"],
-    "schedule_input": ["input[placeholder*='日期']", "input[placeholder*='时间']",
+    # 「合集」那一行，点开后列出已有合集（2026-12-08 在 RedNote 发布页看到，下拉内容未验证）
+    "collection_row": ["text=合集", "[class*='collection']"],
+    "schedule_toggle": [".post-time-switch-container .d-switch", "text=定时发布"],
+    "schedule_input": ["input[placeholder='选择日期和时间']", "input[placeholder*='日期']","input[placeholder*='时间']",
                        ".date-picker input", ".el-date-editor input"],
     "publish_button": ["button:has-text('定时发布')", "button:has-text('发布')"],
     "publish_success": ["text=发布成功", "text=已发布", "text=定时发布成功"],
@@ -72,9 +74,10 @@ class XiaohongshuUploader(Uploader):
     login_url = LOGIN_URL
     logged_in_marker = "creator.xiaohongshu.com"
 
+    publish_url = PUBLISH_URL
     upload_timeout_ms = 15 * 60 * 1000  # 大视频转码可能很慢
 
-    def upload(self, posts: list[VideoPost], publish: bool) -> None:
+    def upload(self, posts: list[VideoPost], publish: bool, on_done=None) -> None:
         ctx = self._new_context(use_state=True)
         page = ctx.new_page()
         try:
@@ -82,6 +85,8 @@ class XiaohongshuUploader(Uploader):
                 print(f"\n[{i}/{len(posts)}] {post.label()}")
                 try:
                     self._upload_one(page, post, publish)
+                    if on_done:
+                        on_done(i - 1)  # 成功一条就记一条，中途失败也不会重复发
                 except Exception as e:
                     shot = self.snapshot(page, f"error-{i}")
                     print(f"  ✗ 失败：{e}\n    截图：{shot}")
@@ -95,12 +100,18 @@ class XiaohongshuUploader(Uploader):
 
     # ---------- 单条 ----------
     def _upload_one(self, page: Page, post: VideoPost, publish: bool) -> None:
-        page.goto(PUBLISH_URL, wait_until="domcontentloaded")
+        page.goto(self.publish_url, wait_until="domcontentloaded")
         page.wait_for_timeout(2000)
         if "login" in page.url:
-            raise LoginExpired("登录已失效，请重新运行：python -m uploader login xiaohongshu")
+            raise LoginExpired(f"登录已失效，请重新运行：python -m uploader login {self.name}")
 
-        if exists(page, "video_tab", timeout=5000):
+        # 发布页默认就停在视频页签，选中的页签会挡住点击；只有没有上传框时才切换
+        try:
+            find(page, "file_input", state="attached", timeout=6000)
+            on_video_tab = True
+        except PWTimeout:
+            on_video_tab = False
+        if not on_video_tab and exists(page, "video_tab", timeout=5000):
             find(page, "video_tab").click()
             page.wait_for_timeout(500)
 
@@ -125,9 +136,19 @@ class XiaohongshuUploader(Uploader):
             print("  设置封面…")
             self._set_cover(page, post)
 
+        if post.collection:
+            print(f"  放进合集：{post.collection}")
+            self._set_collection(page, post.collection)
+
         if post.schedule_at:
             print(f"  设置定时：{post.schedule_at:%Y-%m-%d %H:%M}")
             self._set_schedule(page, post)
+
+        if post.ai_content:
+            print("  声明含 AI 合成内容…")
+            page.get_by_text("添加内容类型声明").first.click()
+            page.get_by_text("笔记含AI合成内容", exact=True).first.click()
+            page.wait_for_timeout(800)
 
         shot = self.snapshot(page, "filled")
         print(f"  已填好，截图：{shot}")
@@ -136,7 +157,7 @@ class XiaohongshuUploader(Uploader):
             print("  演练模式，不点发布")
             return
 
-        find(page, "publish_button").click()
+        self._click_publish(page, post)
         try:
             find(page, "publish_success", timeout=30_000)
         except PWTimeout:
@@ -144,6 +165,20 @@ class XiaohongshuUploader(Uploader):
             if "publish/publish" in page.url:
                 raise RuntimeError("点了发布但没看到成功提示，请看截图确认")
         print("  ✓ 已提交" + ("（定时）" if post.schedule_at else ""))
+
+    def _click_publish(self, page: Page, post: VideoPost) -> None:
+        # 底部按钮是 <xhs-publish-btn>（封闭的 shadow DOM），里面的按钮选不到，
+        # 只能按位置点：两个按钮居中排列，右边是发布
+        bar = page.locator("xhs-publish-btn")
+        if bar.count() == 0:
+            find(page, "publish_button").click()
+            return
+        expected = "定时发布" if post.schedule_at else "发布"
+        actual = bar.get_attribute("submit-text")
+        if actual != expected or bar.get_attribute("submit-disabled") != "false":
+            raise RuntimeError(f"发布按钮状态不对（文字 {actual!r}，应为 {expected!r}），没有点击")
+        box = bar.bounding_box()
+        page.mouse.click(box["x"] + box["width"] / 2 + 72, box["y"] + box["height"] / 2)
 
     def _wait_upload(self, page: Page) -> None:
         deadline = time.monotonic() + self.upload_timeout_ms / 1000
@@ -181,6 +216,19 @@ class XiaohongshuUploader(Uploader):
         find(page, "cover_confirm").click()
         page.wait_for_timeout(1500)
 
+    def _set_collection(self, page: Page, name: str) -> None:
+        """在发布页「合集」一栏选中已有的合集。合集要事先在 App 或网页里建好、名字一字不差。
+        找不到就报错不发布，免得两个系列混在一起。"""
+        find(page, "collection_row").click()
+        page.wait_for_timeout(1000)
+        opt = page.get_by_text(name, exact=True)
+        try:
+            opt.last.wait_for(state="visible", timeout=5000)
+        except PWTimeout:
+            raise RuntimeError(f"合集里没找到「{name}」，请先在 RedNote 里建好这个合集（名字要一字不差）")
+        opt.last.click()
+        page.wait_for_timeout(800)
+
     def _set_schedule(self, page: Page, post: VideoPost) -> None:
         assert post.schedule_at is not None
         find(page, "schedule_toggle").click()
@@ -193,3 +241,11 @@ class XiaohongshuUploader(Uploader):
         value = box.input_value()
         if not re.search(post.schedule_at.strftime("%Y-%m-%d"), value or ""):
             raise RuntimeError(f"定时时间没有填进去（输入框当前值：{value!r}），请看截图")
+
+
+class RednoteUploader(XiaohongshuUploader):
+    """RedNote（小红书国际版）创作者中心：页面和小红书一样，只是域名不同。"""
+    name = "rednote"
+    login_url = "https://creator.rednote.com/login?source=official"
+    logged_in_marker = "creator.rednote.com"
+    publish_url = "https://creator.rednote.com/publish/publish?source=official"

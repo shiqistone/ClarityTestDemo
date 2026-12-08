@@ -60,6 +60,29 @@ python -m uploader upload xiaohongshu posts.yaml --publish
 
 文件开头的 `timezone`（默认 `Asia/Shanghai`）决定定时时间按哪个时区理解。
 
+## 多平台分发：一个视频，多个平台
+
+**做什么**：YouTube 照旧用各系列自己的流程上传（万物有歌、One Number Sky 各有脚本和排期，这里不动）。
+分发脚本只**读** YouTube 那边的上传记录，发现新视频就自动排进 RedNote 的队列；RedNote 有自己独立的排期。
+
+- RedNote **每天一期**，万物有歌和 One Number Sky **轮流**；某个系列没存货时用另一个补，不空一天。
+- 两个系列在 RedNote 上放进**各自的合集**，不混在一起（合集要先在 RedNote 里建好，名字一字不差）。
+- RedNote 那期不会早于这支视频在 YouTube 公开的时间。
+- 以后加 TikTok：在配置里给系列加 `tiktok`、加 `tiktok` 的排期，再写一个 `platforms/tiktok.py`，同一套流程就接上了。
+
+**准备一次**：把 `examples/distribute.example.yaml` 复制成根目录的 `distribute.yaml`，按需要改时间和话题。
+
+**平时只用三条命令**（都在本目录下运行）：
+
+```bash
+python -m uploader dist plan              # 看 YouTube 有没有新视频，排进 RedNote，打印排期表
+python -m uploader dist run               # 演练：把近 14 天要发的填进 RedNote，不提交
+python -m uploader dist run --publish     # 真的交给 RedNote 定时发布（RedNote 到点自己发，电脑可以关）
+```
+
+排期和文案都在 `dist_queue.yaml` 里，可以直接改：改 `title`（最多 20 字）、`description`、`topics`；
+不想发某条把 `status` 改成 `skip`；标成 `needs_edit` 的是标题太长（比如英文标题），改好后把 `status` 改回 `planned`。
+
 ## 出问题时
 
 - 失败时会在 `logs/` 留一张截图，并打印找不到的是哪个元素。
@@ -75,8 +98,13 @@ uploader/
   models.py              VideoPost：各平台共用的数据结构
   platforms/
     base.py              登录状态保存/复用、截图等公共逻辑
-    xiaohongshu.py       小红书创作者中心上传流程
+    xiaohongshu.py       小红书 / RedNote 创作者中心上传流程
+  distribute/
+    sources.py           读各系列的 YouTube 上传记录（只读）
+    planner.py           分发队列和各平台排期（可离线测试）
+    cli.py               python -m uploader dist ...
 examples/posts.example.yaml
+examples/distribute.example.yaml
 tests/                   清单校验的单元测试（pytest）
 ```
 
