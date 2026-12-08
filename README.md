@@ -69,7 +69,8 @@ python -m uploader upload xiaohongshu posts.yaml --publish
   某个系列没存货时用另一个补，不空一天。比 YouTube 落后也没关系。
 - 也可以改成 `mode: sync`：和 YouTube 同一时刻发，已公开的旧视频每天补一条。
 - RedNote 只能定时到 14 天以内，所以 `dist run` 每次只提交未来 14 天的；隔几天再跑一次，后面的就接上了。
-- 万物有歌的完整 MV 和 Short 都发：Short 放同一个合集，排在它的 MV 之后，正文写明「完整版 MV《歌名》在合集里」。
+- 万物有歌有横屏完整 MV 和竖屏 Short，两个都发。Short 是给 MV 做宣传的：和 MV **同一天**发（MV 13:00，Short 13:10），
+  算同一期，放同一个合集，正文写明「完整版 MV《歌名》在合集里」。One Number Sky 只有竖屏短视频。
 - One Number Sky 的中文标题和正文在 `texts/rednote.yaml`，新视频要在这里加一段，否则会标成「待改文案」。
 - 两个系列在 RedNote 上放进**各自的合集**，不混在一起（合集要先在 RedNote 里建好，名字一字不差）。
 - RedNote 那期不会早于这支视频在 YouTube 公开的时间。

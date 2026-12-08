@@ -45,6 +45,8 @@ class Schedule:
     # daily：每天一期（time 那个点），按 rotation 轮流。
     # sync：和 YouTube 同一时刻发；已经在 YouTube 公开过的旧视频，每天 time 补发一条，补完为止。
     mode: str = "daily"
+    # 万物有歌的 Short 是给完整 MV 做宣传的：和 MV 同一天发，排在 MV 之后这么多分钟，不另占一天
+    pair_offset: int = 10
 
 
 @dataclass
@@ -110,7 +112,8 @@ def load_config(path: Path) -> DistConfig:
             start = date.fromisoformat(start)
         schedules[p] = Schedule(platform=p, time=_parse_hhmm(s.get("time", "13:00")), rotation=rot,
                                 start=start, not_before_youtube=bool(s.get("not_before_youtube", True)),
-                                mode=str(s.get("mode") or "daily"))
+                                mode=str(s.get("mode") or "daily"),
+                                pair_offset=int(s.get("pair_offset", 10)))
         if schedules[p].mode not in ("daily", "sync"):
             raise DistError(f"{p} 的 mode 只能是 daily 或 sync")
     for s in series.values():
@@ -256,6 +259,7 @@ def assign_slots(cfg: DistConfig, items: dict[str, dict], platform: str, now: da
                  horizon_days: int = 60) -> list[tuple[str, datetime]]:
     """给还没排日子的条目排日子。已经排好的不动。返回新排的 (key, 时间)。
     daily：一天一期，系列按 rotation 轮流；某个系列没货就用另一个补。
+           万物有歌的 Short 跟它的 MV 同一天发（MV 之后 pair_offset 分钟），算在同一期里。
     sync：YouTube 还没公开的，排在和 YouTube 同一时刻；已经公开的旧视频按 daily 的规则每天补一条。"""
     sch = cfg.schedules[platform]
     sync_mode = sch.mode == "sync"
@@ -281,16 +285,16 @@ def assign_slots(cfg: DistConfig, items: dict[str, dict], platform: str, now: da
         base = yt_at(g) if g in items else yt_at(k)
         return (base, g or k, 1 if items[k].get("after") else 0)
 
-    def after_ok(k: str, day: date) -> bool:
-        # Short 要等它的完整 MV 在这个平台排好、而且排在更早的一天
+    def mv_of(k: str) -> Optional[str]:
+        """Short 对应的完整 MV（还在队列里、没跳过的）；不是 Short 或 MV 不发就返回 None。"""
         a = items[k].get("after")
         if not a or a not in items:
-            return True
+            return None
         e = items[a].get(platform) or {}
-        if e.get("status") == SKIP:
-            return True
-        at = _parse(e.get("at"))
-        return bool(at) and at.date() < day
+        return None if e.get("status") == SKIP else a
+
+    def pair_time(mv_slot: datetime) -> datetime:
+        return mv_slot + timedelta(minutes=sch.pair_offset)
 
     result = []
     if sync_mode:
@@ -305,6 +309,25 @@ def assign_slots(cfg: DistConfig, items: dict[str, dict], platform: str, now: da
 
     for k in waiting:
         waiting[k].sort(key=order)
+
+    def place_pair(mv: str, mv_slot: datetime, series: str) -> None:
+        # 把这首歌的 Short 跟着 MV 排在同一天
+        for k in [k for k in waiting[series] if items[k].get("after") == mv]:
+            t = pair_time(mv_slot)
+            if t - now < SCHEDULE_MIN or (sch.not_before_youtube and yt_at(k) > t):
+                continue
+            waiting[series].remove(k)
+            items[k][platform]["at"] = _fmt(t)
+            items[k][platform]["rule"] = "pair"
+            result.append((k, t))
+
+    # MV 以前已经排好、Short 是新来的：跟上 MV
+    for series in waiting:
+        for k in list(waiting[series]):
+            mv = mv_of(k)
+            mv_at = _parse((items[mv].get(platform) or {}).get("at")) if mv else None
+            if mv_at:
+                place_pair(mv, mv_at, series)
 
     day = max(sch.start or now.date(), now.date())
     for _ in range(horizon_days * (3 if sync_mode else 1)):
@@ -321,8 +344,9 @@ def assign_slots(cfg: DistConfig, items: dict[str, dict], platform: str, now: da
             i = order.index(last)
             order = order[i + 1:] + order[:i + 1]
         for series in order:
+            # MV 还在等的 Short 不单独占一天，跟 MV 一起走
             cands = [k for k in waiting[series]
-                     if (not sch.not_before_youtube or yt_at(k) <= slot) and after_ok(k, day)]
+                     if (not sch.not_before_youtube or yt_at(k) <= slot) and mv_of(k) is None]
             if cands:
                 k = cands[0]
                 waiting[series].remove(k)
@@ -330,6 +354,7 @@ def assign_slots(cfg: DistConfig, items: dict[str, dict], platform: str, now: da
                 items[k][platform]["rule"] = "daily"
                 taken[day] = series
                 result.append((k, slot))
+                place_pair(k, slot, series)
                 break
         day += timedelta(days=1)
     return result

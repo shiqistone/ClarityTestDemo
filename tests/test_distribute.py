@@ -168,11 +168,17 @@ def test_wanwu_shorts_follow_their_mv(tmp_path):
     assert e["title"] == "班上23个人，同一天生日？"
     assert e["description"] == "▶ 完整版 MV《生日撞车》，在合集「万物有歌」里\n\n口诀一句。"
     assert items["wanwu/15_生日撞车/short"]["after"] == "wanwu/15_生日撞车"
-    got = [(k, at.strftime("%m-%d")) for k, at in assign_slots(cfg, items, "rednote", NOW)]
-    # MV 先发，它的 Short 排在之后的某一天，不会抢在 MV 前面
-    assert got == [("wanwu/15_生日撞车", "12-09"), ("wanwu/15_生日撞车/short", "12-10"),
-                   ("wanwu/16_换不换", "12-11"), ("wanwu/16_换不换/short", "12-12"),
-                   ("wanwu/17_鸡兔同笼", "12-13")]
+    got = [(k, at.strftime("%m-%d %H:%M")) for k, at in assign_slots(cfg, items, "rednote", NOW)]
+    # Short 是给 MV 做宣传的：和 MV 同一天、MV 之后 10 分钟发，不另占一天
+    assert got == [("wanwu/15_生日撞车", "12-09 13:00"), ("wanwu/15_生日撞车/short", "12-09 13:10"),
+                   ("wanwu/16_换不换", "12-10 13:00"), ("wanwu/16_换不换/short", "12-10 13:10"),
+                   ("wanwu/17_鸡兔同笼", "12-11 13:00")]
+    # MV 早就排好、Short 后来才出现：跟上 MV 那天
+    items["wanwu/17_鸡兔同笼"]["rednote"]["at"] = "2026-12-11 13:00"
+    make_short(sh, "17_鸡兔同笼", "2026-12-10T18:00:00Z", "抬腿法 #shorts")
+    sync(cfg, items, scan_wanwu(w, BERLIN))
+    got = [(k, at.strftime("%m-%d %H:%M")) for k, at in assign_slots(cfg, items, "rednote", NOW)]
+    assert got == [("wanwu/17_鸡兔同笼/short", "12-11 13:10")]
 
 
 def test_texts_override_fills_english_titles(tmp_path):

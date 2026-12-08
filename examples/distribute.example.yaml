@@ -31,6 +31,7 @@ schedules:
   rednote:
     mode: daily                   # daily：每天只发一期（Qi 2026-12-08 定的）；sync：和 YouTube 同一时刻发
     time: "13:00"                 # 每天几点发（德国 13:00 = 北京 20:00）；sync 时是旧视频补发的时间
+    pair_offset: 10               # 万物有歌的 Short 和 MV 同一天发，排在 MV 之后几分钟
     rotation: [wanwu, onenumbersky]   # 两个系列轮流；某个系列没货时用另一个补
     start: 2026-12-10             # 从哪天开始排
     not_before_youtube: true      # 不早于这支视频在 YouTube 公开的时间
