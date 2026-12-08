@@ -42,6 +42,9 @@ class Schedule:
     rotation: list[str]
     start: Optional[date] = None
     not_before_youtube: bool = True
+    # daily：每天一期（time 那个点），按 rotation 轮流。
+    # sync：和 YouTube 同一时刻发；已经在 YouTube 公开过的旧视频，每天 time 补发一条，补完为止。
+    mode: str = "daily"
 
 
 @dataclass
@@ -106,7 +109,10 @@ def load_config(path: Path) -> DistConfig:
         if isinstance(start, str):
             start = date.fromisoformat(start)
         schedules[p] = Schedule(platform=p, time=_parse_hhmm(s.get("time", "13:00")), rotation=rot,
-                                start=start, not_before_youtube=bool(s.get("not_before_youtube", True)))
+                                start=start, not_before_youtube=bool(s.get("not_before_youtube", True)),
+                                mode=str(s.get("mode") or "daily"))
+        if schedules[p].mode not in ("daily", "sync"):
+            raise DistError(f"{p} 的 mode 只能是 daily 或 sync")
     for s in series.values():
         for p in s.platforms:
             if p not in schedules:
@@ -248,9 +254,11 @@ def sync(cfg: DistConfig, items: dict[str, dict], found: list[SourceVideo]) -> l
 
 def assign_slots(cfg: DistConfig, items: dict[str, dict], platform: str, now: datetime,
                  horizon_days: int = 60) -> list[tuple[str, datetime]]:
-    """给还没排日子的条目排日子：一天一期，系列按 rotation 轮流；某个系列没货就用另一个补。
-    已经排好的不动。返回新排的 (key, 时间)。"""
+    """给还没排日子的条目排日子。已经排好的不动。返回新排的 (key, 时间)。
+    daily：一天一期，系列按 rotation 轮流；某个系列没货就用另一个补。
+    sync：YouTube 还没公开的，排在和 YouTube 同一时刻；已经公开的旧视频按 daily 的规则每天补一条。"""
     sch = cfg.schedules[platform]
+    sync_mode = sch.mode == "sync"
     taken: dict[date, str] = {}
     waiting: dict[str, list[str]] = {k: [] for k in sch.rotation}
     for key, it in items.items():
@@ -259,7 +267,8 @@ def assign_slots(cfg: DistConfig, items: dict[str, dict], platform: str, now: da
             continue
         at = _parse(e.get("at"))
         if at:
-            taken[at.date()] = it["series"]
+            if not sync_mode or e.get("rule") == "daily":
+                taken[at.date()] = it["series"]
         elif e.get("status") in (PLANNED, NEEDS_EDIT):
             waiting[it["series"]].append(key)
 
@@ -283,12 +292,22 @@ def assign_slots(cfg: DistConfig, items: dict[str, dict], platform: str, now: da
         at = _parse(e.get("at"))
         return bool(at) and at.date() < day
 
+    result = []
+    if sync_mode:
+        for series in waiting:
+            for k in list(waiting[series]):
+                y = yt_at(k)
+                if y != datetime.max and y - now >= SCHEDULE_MIN:
+                    items[k][platform]["at"] = _fmt(y)
+                    items[k][platform]["rule"] = "sync"
+                    waiting[series].remove(k)
+                    result.append((k, y))
+
     for k in waiting:
         waiting[k].sort(key=order)
 
     day = max(sch.start or now.date(), now.date())
-    result = []
-    for _ in range(horizon_days):
+    for _ in range(horizon_days * (3 if sync_mode else 1)):
         if not any(waiting.values()):
             break
         slot = datetime.combine(day, sch.time)
@@ -308,6 +327,7 @@ def assign_slots(cfg: DistConfig, items: dict[str, dict], platform: str, now: da
                 k = cands[0]
                 waiting[series].remove(k)
                 items[k][platform]["at"] = _fmt(slot)
+                items[k][platform]["rule"] = "daily"
                 taken[day] = series
                 result.append((k, slot))
                 break

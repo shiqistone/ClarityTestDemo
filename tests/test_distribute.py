@@ -188,3 +188,22 @@ def test_texts_override_fills_english_titles(tmp_path):
     sync(cfg2, items, scan_onenumbersky(r, BERLIN))
     e = items["onenumbersky/A3"]["rednote"]
     assert (e["title"], e["description"], e["status"]) == ("金星上，一天比一年还长", "中文正文", PLANNED)
+
+
+def test_sync_mode_follows_youtube_and_backfills_old(tmp_path):
+    cfg, w, r = setup(tmp_path)
+    cfg.schedules["rednote"].mode = "sync"
+    sh = tmp_path / "发布_Shorts"
+    make_short(sh, "17_鸡兔同笼", "2026-12-10T18:00:00Z", "鸡兔同笼一招抬腿法 #shorts")
+    items = {}
+    sync(cfg, items, scan_wanwu(w, BERLIN) + scan_onenumbersky(r, BERLIN))
+    now = datetime(2026, 12, 9, 12, 0)   # 15 已公开；16、17 和 17 的 Short 还没
+    got = {k: at.strftime("%m-%d %H:%M") for k, at in assign_slots(cfg, items, "rednote", now)}
+    assert got["wanwu/16_换不换"] == "12-09 20:00"              # 和 YouTube 同一时刻
+    assert got["wanwu/17_鸡兔同笼"] == "12-10 20:00"
+    assert got["wanwu/17_鸡兔同笼/short"] == "12-10 19:00"
+    # 已公开的旧视频每天 13:00 补一条，两个系列轮流
+    assert got["wanwu/15_生日撞车"] == "12-09 13:00"
+    assert got["onenumbersky/A1"] == "12-10 13:00"
+    assert got["onenumbersky/A3"] == "12-11 13:00"
+    assert assign_slots(cfg, items, "rednote", now) == []

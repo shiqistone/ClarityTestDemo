@@ -65,7 +65,9 @@ python -m uploader upload xiaohongshu posts.yaml --publish
 **做什么**：YouTube 照旧用各系列自己的流程上传（万物有歌、One Number Sky 各有脚本和排期，这里不动）。
 分发脚本只**读** YouTube 那边的上传记录，发现新视频就自动排进 RedNote 的队列；RedNote 有自己独立的排期。
 
-- RedNote **每天一期**，万物有歌和 One Number Sky **轮流**；某个系列没存货时用另一个补，不空一天。
+- 默认 `mode: sync`：YouTube 还没公开的视频，在 RedNote 上和 YouTube **同一时刻**发；
+  已经在 YouTube 公开过的旧视频，每天 13:00 补发一条，万物有歌和 One Number Sky **轮流**，补完为止。
+- 也可以改成 `mode: daily`：RedNote **每天只发一期**，两个系列轮流。
 - 万物有歌的完整 MV 和 Short 都发：Short 放同一个合集，排在它的 MV 之后，正文写明「完整版 MV《歌名》在合集里」。
 - One Number Sky 的中文标题和正文在 `texts/rednote.yaml`，新视频要在这里加一段，否则会标成「待改文案」。
 - 两个系列在 RedNote 上放进**各自的合集**，不混在一起（合集要先在 RedNote 里建好，名字一字不差）。
