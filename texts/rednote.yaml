@@ -1,0 +1,96 @@
+# RedNote 专用文案：按视频 key 覆盖自动生成的标题和正文。
+# 标题最多 20 字。One Number Sky 的 YouTube 标题是英文，这里改写成中文。
+# 素材署名（CC BY / CC BY-SA 要求）保留原文，放在正文最后。
+rednote:
+  onenumbersky/A1:
+    title: 你看到的太阳，是8分钟前的
+    description: |
+      阳光从太阳走到地球，要穿过 1.496 亿公里，花大约 8 分 20 秒。
+      所以你抬头看到的太阳，其实是它 8 分钟前的样子。
+      数据来源：NASA
+
+      素材署名：
+      Sun footage (opening): NASA/SDO/M.Kornmesser/L.Calcada, via ESO (cropped, colour-adjusted).
+      Sun image (closing shots): ESA & NASA/Solar Orbiter/EUI Team, E. Kraaikamp (ROB), CC BY-SA 3.0 IGO (resized, colour-adjusted).
+      Sun surface image: ESA & NASA/Solar Orbiter/EUI team; Data processing: E. Kraaikamp (ROB) (cropped, colour-adjusted).
+      Earth plates: Rendered with Gaia Sky (gaiasky.space).
+      Textures: Solar System Scope (CC BY 4.0)
+
+  onenumbersky/B1:
+    title: 九颗行星按真实大小排，最后是太阳
+    description: |
+      把行星按真实大小和地球比一比。
+      木星大约有 11 个地球那么宽，能装下约 1321 个地球；
+      太阳大约有 109 个地球那么宽，能装下约 130 万个地球。
+      冥王星从 2006 年起被归为矮行星。
+      数据来源：NASA
+
+      素材署名：
+      Sun image: ESA & NASA/Solar Orbiter/EUI Team, E. Kraaikamp (ROB), CC BY-SA 3.0 IGO (resized, edges faded).
+      Pluto image: NASA/Johns Hopkins University Applied Physics Laboratory/Southwest Research Institute.
+      Textures: Solar System Scope (CC BY 4.0)
+
+  onenumbersky/C1:
+    title: 如果太阳只有篮球那么大
+    description: |
+      把直径 139 万公里的太阳缩成一个 24 厘米的篮球：
+      地球在约 26 米外，海王星在约 780 米外，
+      而离我们最近的恒星比邻星，在约 6900 公里外。
+      距离数据：NASA
+
+      素材署名：
+      Sun footage: NASA/SDO/M.Kornmesser/L.Calcada, via ESO (cropped, colour-adjusted).
+      Textures: Solar System Scope (CC BY 4.0)
+
+  onenumbersky/D1:
+    title: 用光速穿越银河系要多久？
+    description: |
+      银河系的盘面直径大约 10 万光年。
+      就算以光速飞，从一头到另一头也要 10 万年。
+      数据来源：NASA
+
+      素材署名：
+      Sun image: ESA & NASA/Solar Orbiter/EUI Team, E. Kraaikamp (ROB), CC BY-SA 3.0 IGO (resized, edges faded).
+      Textures: Solar System Scope (CC BY 4.0)
+
+  onenumbersky/A2:
+    title: 方糖大小的一块，重10亿吨
+    description: |
+      一块方糖大小的中子星物质，放在地球上大约重 10 亿吨。
+      数据来源：NASA
+
+      Textures: Solar System Scope (CC BY 4.0)
+
+  onenumbersky/S1:
+    title: 如果地球有两个月亮？
+    description: |
+      一次物理模拟：在地球另一侧、和月球正好相隔 180° 的位置，再放一个月球。
+      两个月球的引力慢慢把彼此拉近，第 130 天相撞，合成一个表面约 1467°C 的新月球。
+      这只是一次模拟，不是预测。
+
+      模拟画面：Universe Sandbox（universesandbox.com）
+
+  onenumbersky/A3:
+    title: 金星上，一天比一年还长
+    description: |
+      金星自转一圈要约 243 个地球日，绕太阳一圈却只要约 225 天。
+      它是唯一一颗自转比公转还慢的行星。
+      而且它是倒着转的：太阳从西边升起，从日出到下一次日出约 117 个地球日。
+      金星赤道上的地面，每小时只转约 13.6 公里。
+      自转和公转周期：NASA Planetary Fact Sheet
+
+      Textures: Solar System Scope (CC BY 4.0)
+
+  # ---- 万物有歌：自动截出来不好的标题，手写 ----
+  wanwu/11_sin_cos_tan:
+    title: sin cos tan 总记混？听这首
+  wanwu/11_sin_cos_tan/short:
+    title: sin cos tan 三句口诀速记
+  wanwu/13_函数的世界:
+    title: 函数是台机器？一首歌串起来
+  wanwu/15_生日撞车:
+    title: 23个人里，两人同一天生日？
+  wanwu/15_生日撞车/short:
+    title: 班上23人，同一天生日的概率多大
+  wanwu/18_七座桥/short:
+    title: 哥尼斯堡七座桥，为什么走不完？

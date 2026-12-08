@@ -4,6 +4,12 @@
   python -m uploader check posts.yaml               # 只校验清单，不开浏览器
   python -m uploader upload xiaohongshu posts.yaml  # 演练：填好但不发布
   python -m uploader upload xiaohongshu posts.yaml --publish   # 真的发布
+
+多平台分发（见 README「多平台分发」）：
+  python -m uploader dist plan                      # 读 YouTube 记录，新视频排进 RedNote，打印排期
+  python -m uploader dist run                       # 演练：把近 14 天要发的填进 RedNote，不提交
+  python -m uploader dist run --publish             # 真的交给 RedNote 定时发布
+  python -m uploader dist status                    # 查 RedNote 审核状态，未通过的打印原因
 """
 
 from __future__ import annotations
@@ -32,7 +38,27 @@ def main(argv: list[str] | None = None) -> int:
     p_up.add_argument("--headless", action="store_true", help="不显示浏览器窗口")
     p_up.add_argument("--slow", type=int, default=0, help="每步操作放慢的毫秒数，调试用")
 
+    p_dist = sub.add_parser("dist", help="一个视频多平台分发")
+    dsub = p_dist.add_subparsers(dest="dist_cmd", required=True)
+    p_plan = dsub.add_parser("plan", help="扫描 YouTube 记录、加进队列、排期")
+    p_show = dsub.add_parser("show", help="只看排期")
+    p_run = dsub.add_parser("run", help="把近 14 天要发的交给平台定时发布")
+    p_status = dsub.add_parser("status", help="查平台上每条笔记的审核状态，未通过的打印原因")
+    for sp in (p_plan, p_show, p_run, p_status):
+        sp.add_argument("--config", type=Path, default=Path("distribute.yaml"), help="分发配置，默认 distribute.yaml")
+    p_run.add_argument("--platform", default="rednote")
+    p_run.add_argument("--publish", action="store_true", help="真的提交（默认只填写不提交）")
+    p_run.add_argument("--headless", action="store_true")
+    p_run.add_argument("--slow", type=int, default=0)
+    p_run.add_argument("--limit", type=int, default=14, help="一次最多处理几条")
+    p_status.add_argument("--platform", default="rednote")
+    p_status.add_argument("--headless", action="store_true")
+
     args = ap.parse_args(argv)
+
+    if args.cmd == "dist":
+        from .distribute.cli import main as dist_main
+        return dist_main(args)
 
     if args.cmd in ("check", "upload"):
         try:
