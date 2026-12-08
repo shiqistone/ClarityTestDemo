@@ -94,7 +94,10 @@ class XiaohongshuUploader(Uploader):
             # 登录状态可能被刷新，存回去
             ctx.storage_state(path=str(self.state_file))
             if not publish and not self.headless:
-                input("\n演练模式：内容已填好但没有发布。检查完浏览器后按回车关闭…")
+                try:
+                    input("\n演练模式：内容已填好但没有发布。检查完浏览器后按回车关闭…")
+                except EOFError:  # 不是在终端里运行（比如由别的程序调用），就直接关
+                    pass
         finally:
             ctx.browser.close()
 
@@ -138,7 +141,13 @@ class XiaohongshuUploader(Uploader):
 
         if post.collection:
             print(f"  放进合集：{post.collection}")
-            self._set_collection(page, post.collection)
+            try:
+                self._set_collection(page, post.collection)
+            except Exception as e:
+                if publish:
+                    raise
+                print(f"  ! 演练：{e}（正式发布时会停下）")
+                page.keyboard.press("Escape")
 
         if post.schedule_at:
             print(f"  设置定时：{post.schedule_at:%Y-%m-%d %H:%M}")

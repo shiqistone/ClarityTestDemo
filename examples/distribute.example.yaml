@@ -29,8 +29,8 @@ series:
 # 每个平台自己的排期，和 YouTube 的排期无关
 schedules:
   rednote:
-    mode: sync                    # sync：和 YouTube 同一时刻发；daily：每天一期
-    time: "13:00"                 # sync 时：已公开的旧视频每天这个点补发一条；daily 时：每天发的时间（德国 13:00 = 北京 20:00）
+    mode: daily                   # daily：每天只发一期（Qi 2026-12-08 定的）；sync：和 YouTube 同一时刻发
+    time: "13:00"                 # 每天几点发（德国 13:00 = 北京 20:00）；sync 时是旧视频补发的时间
     rotation: [wanwu, onenumbersky]   # 两个系列轮流；某个系列没货时用另一个补
     start: 2026-12-10             # 从哪天开始排
     not_before_youtube: true      # 不早于这支视频在 YouTube 公开的时间
