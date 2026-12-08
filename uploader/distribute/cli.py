@@ -87,7 +87,8 @@ def cmd_run(cfg: DistConfig, platform: str, publish: bool, headless: bool, slow:
         sset = cfg.series[it["series"]].platforms.get(platform, {})
         posts.append(VideoPost(
             video=Path(it["video"]), title=e["title"], description=e.get("description") or "",
-            topics=list(e.get("topics") or []), cover=Path(it["cover"]) if it.get("cover") else None,
+            topics=list(e.get("topics") or []),
+            cover=Path(it["cover"]) if it.get("cover") and Path(it["cover"]).is_file() else None,
             schedule_at=datetime.strptime(e["at"], "%Y-%m-%d %H:%M"),
             ai_content=bool(sset.get("ai_content", False)), collection=sset.get("collection")))
         ready.append(k)

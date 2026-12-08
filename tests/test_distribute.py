@@ -23,6 +23,18 @@ def make_wanwu(root: Path, name: str, scheduled_at: str, title: str) -> None:
         "video_id": "id_" + name, "scheduled_at": scheduled_at}), encoding="utf-8")
 
 
+def make_short(shorts_root: Path, name: str, scheduled: str, title: str) -> None:
+    d = shorts_root / name
+    (d / "publish").mkdir(parents=True)
+    (d / "s.mp4").write_bytes(b"x")
+    (d / "publish" / "youtube.json").write_text(json.dumps({
+        "video_file": str(d / "s.mp4"), "title": title,
+        "description": "▶ 完整版 MV：https://youtu.be/xyz\n\n口诀一句。\n\n#数学 #shorts"}, ensure_ascii=False),
+        encoding="utf-8")
+    (d / "publish" / "youtube_result.json").write_text(json.dumps({
+        "video_id": "s_" + name, "scheduled": scheduled}), encoding="utf-8")
+
+
 def make_ons(root: Path, recs: dict) -> None:
     d = root / "src" / "onenumbersky"
     d.mkdir(parents=True)
@@ -138,3 +150,41 @@ def test_example_config_loads():
     cfg = load_config(root / "examples" / "distribute.example.yaml")
     assert set(cfg.series) == {"wanwu", "onenumbersky"}
     assert cfg.schedules["rednote"].time.hour == 13
+    assert len(cfg.texts["rednote"]["onenumbersky/A3"]["title"]) <= 20
+
+
+def test_wanwu_shorts_follow_their_mv(tmp_path):
+    cfg, w, r = setup(tmp_path)
+    sh = tmp_path / "发布_Shorts"
+    make_short(sh, "15_生日撞车", "2026-12-08T18:00:00Z", "班上23个人，同一天生日？ #数学 #shorts")
+    make_short(sh, "16_换不换", "2026-12-09T18:00:00Z", "100扇门你还不换？ #数学 #shorts")
+    vids = scan_wanwu(w, BERLIN)
+    shorts = [v for v in vids if v.key.endswith("/short")]
+    assert [v.key for v in shorts] == ["wanwu/15_生日撞车/short", "wanwu/16_换不换/short"]
+    assert shorts[0].youtube_at == datetime(2026, 12, 8, 19, 0)
+    items = {}
+    sync(cfg, items, vids)
+    e = items["wanwu/15_生日撞车/short"]["rednote"]
+    assert e["title"] == "班上23个人，同一天生日？"
+    assert e["description"] == "▶ 完整版 MV《生日撞车》，在合集「万物有歌」里\n\n口诀一句。"
+    assert items["wanwu/15_生日撞车/short"]["after"] == "wanwu/15_生日撞车"
+    got = [(k, at.strftime("%m-%d")) for k, at in assign_slots(cfg, items, "rednote", NOW)]
+    # MV 先发，它的 Short 排在之后的某一天，不会抢在 MV 前面
+    assert got == [("wanwu/15_生日撞车", "12-09"), ("wanwu/15_生日撞车/short", "12-10"),
+                   ("wanwu/16_换不换", "12-11"), ("wanwu/16_换不换/short", "12-12"),
+                   ("wanwu/17_鸡兔同笼", "12-13")]
+
+
+def test_texts_override_fills_english_titles(tmp_path):
+    cfg, w, r = setup(tmp_path)
+    t = tmp_path / "texts.yaml"
+    t.write_text("rednote:\n  onenumbersky/A3:\n    title: 金星上，一天比一年还长\n    description: 中文正文\n",
+                 encoding="utf-8")
+    items = {}
+    sync(cfg, items, scan_onenumbersky(r, BERLIN))
+    assert items["onenumbersky/A3"]["rednote"]["status"] == NEEDS_EDIT
+    cfg.path.write_text(cfg.path.read_text(encoding="utf-8") + f"texts: [{t}]\n", encoding="utf-8")
+    cfg2 = load_config(cfg.path)
+    sync(cfg2, items, scan_onenumbersky(r, BERLIN))
+    e = items["onenumbersky/A3"]["rednote"]
+    assert (e["title"], e["description"], e["status"]) == ("金星上，一天比一年还长", "中文正文", PLANNED)

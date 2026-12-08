@@ -66,6 +66,8 @@ python -m uploader upload xiaohongshu posts.yaml --publish
 分发脚本只**读** YouTube 那边的上传记录，发现新视频就自动排进 RedNote 的队列；RedNote 有自己独立的排期。
 
 - RedNote **每天一期**，万物有歌和 One Number Sky **轮流**；某个系列没存货时用另一个补，不空一天。
+- 万物有歌的完整 MV 和 Short 都发：Short 放同一个合集，排在它的 MV 之后，正文写明「完整版 MV《歌名》在合集里」。
+- One Number Sky 的中文标题和正文在 `texts/rednote.yaml`，新视频要在这里加一段，否则会标成「待改文案」。
 - 两个系列在 RedNote 上放进**各自的合集**，不混在一起（合集要先在 RedNote 里建好，名字一字不差）。
 - RedNote 那期不会早于这支视频在 YouTube 公开的时间。
 - 以后加 TikTok：在配置里给系列加 `tiktok`、加 `tiktok` 的排期，再写一个 `platforms/tiktok.py`，同一套流程就接上了。

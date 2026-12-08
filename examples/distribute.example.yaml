@@ -2,6 +2,7 @@
 # 所有时间都按这个时区写和显示。
 timezone: Europe/Berlin
 queue: dist_queue.yaml          # 分发队列，自动生成，可以手改
+texts: [texts/rednote.yaml]     # 平台专用文案（One Number Sky 的中文标题和正文在这里）
 
 # 每个系列：从哪里读 YouTube 上传记录，要发到哪些平台，在各平台上放哪个合集
 series:
@@ -13,6 +14,7 @@ series:
         collection: 万物有歌                    # 先在 RedNote 里建好这个合集，名字一字不差
         topics: [万物有歌, 数学说唱, 数学]
         ai_content: true                        # 勾选「笔记含AI合成内容」（歌是 Suno 生成的）
+        # 「发布_Shorts」里同名文件夹的 Short 会自动一起排，放同一个合集，排在它的完整 MV 之后
       # 以后加 TikTok：在这里加 tiktok: {...}，再在下面 schedules 里加 tiktok 的排期
 
   onenumbersky:

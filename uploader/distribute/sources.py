@@ -44,9 +44,16 @@ def _load(p: Path) -> dict:
 # ---------------- 万物有歌：数学rap/发布/NN_歌名/publish/ ----------------
 
 def scan_wanwu(root: Path, tz: ZoneInfo) -> list[SourceVideo]:
-    """root 是「发布」目录。已上传到 YouTube（有 youtube_result.json 且有 video_id）的才算。"""
+    """root 是「发布」目录。已上传到 YouTube（有 youtube_result.json 且有 video_id）的才算。
+    同级的「发布_Shorts」里同名文件夹是这首歌的 Short，一起读出来，并和完整 MV 关联。"""
     root = Path(root)
-    defaults = root / "publish_defaults.json"
+    return _scan_wanwu_dir(root, root, tz, short=False) + _scan_wanwu_dir(root.parent / "发布_Shorts", root, tz, short=True)
+
+
+def _scan_wanwu_dir(root: Path, main_root: Path, tz: ZoneInfo, short: bool) -> list[SourceVideo]:
+    if not root.is_dir():
+        return []
+    defaults = main_root / "publish_defaults.json"
     src_tz = ZoneInfo(_load(defaults).get("timezone", "Asia/Shanghai")) if defaults.is_file() else ZoneInfo("Asia/Shanghai")
     out = []
     for d in sorted(p for p in root.iterdir() if p.is_dir() and re.match(r"^\d+_", p.name)):
@@ -56,7 +63,8 @@ def scan_wanwu(root: Path, tz: ZoneInfo) -> list[SourceVideo]:
         res, meta = _load(res_p), _load(meta_p)
         if not res.get("video_id"):
             continue
-        when = res.get("scheduled_at") or (res.get("release_approval") or {}).get("at") or res.get("uploaded_at")
+        when = (res.get("scheduled_at") or res.get("scheduled")
+                or (res.get("release_approval") or {}).get("at") or res.get("uploaded_at"))
         at = None
         if when:
             try:
@@ -68,12 +76,13 @@ def scan_wanwu(root: Path, tz: ZoneInfo) -> list[SourceVideo]:
             mp4s = sorted(d.glob("*.mp4"))
             video = mp4s[0] if mp4s else d / "missing.mp4"
         cover = Path(meta["thumbnail_file"]) if meta.get("thumbnail_file") else None
+        mv_key = f"wanwu/{d.name}"
         out.append(SourceVideo(
-            key=f"wanwu/{d.name}", series="wanwu", video=video, youtube_id=res["video_id"],
+            key=mv_key + ("/short" if short else ""), series="wanwu", video=video, youtube_id=res["video_id"],
             youtube_at=at, title=str(meta.get("title") or meta.get("movie") or d.name),
             description=str(meta.get("description") or ""), cover=cover,
-            extra={"movie": meta.get("movie") or d.name.split("_", 1)[-1],
-                   "ai_content": bool(meta.get("contains_synthetic_media", True))},
+            extra={"movie": d.name.split("_", 1)[-1], "kind": "short" if short else "mv",
+                   "group": mv_key, "after": mv_key if short else None},
         ))
     return out
 

@@ -21,6 +21,7 @@ from ..config import XHS_DESC_MAX, XHS_TITLE_MAX
 from .sources import SCANNERS, SourceVideo
 
 FMT = "%Y-%m-%d %H:%M"
+REPO_ROOT = Path(__file__).resolve().parents[2]
 # 平台定时发布允许的范围（RedNote 同小红书，假设 1 小时后到 14 天内）
 SCHEDULE_MIN = timedelta(hours=1)
 SCHEDULE_MAX = timedelta(days=14)
@@ -58,6 +59,7 @@ class DistConfig:
     queue_path: Path
     series: dict[str, Series]
     schedules: dict[str, Schedule]
+    texts: dict[str, dict] = field(default_factory=dict)   # 平台名 -> {视频 key: {title, description}}
 
     @property
     def tz(self) -> ZoneInfo:
@@ -110,9 +112,19 @@ def load_config(path: Path) -> DistConfig:
             if p not in schedules:
                 raise DistError(f"系列 {s.key} 要发 {p}，但 schedules 里没有 {p} 的排期")
 
+    texts: dict[str, dict] = {}
+    for t in (data.get("texts") or []):
+        tp = Path(str(t))
+        if not tp.is_absolute():
+            tp = base / tp if (base / tp).is_file() else REPO_ROOT / tp   # 也认仓库根目录下的
+        if not tp.is_file():
+            raise DistError(f"找不到文案文件 {tp}")
+        for plat, entries in (yaml.safe_load(tp.read_text(encoding="utf-8")) or {}).items():
+            texts.setdefault(plat, {}).update(entries or {})
+
     q = Path(str(data.get("queue") or "dist_queue.yaml"))
     return DistConfig(path=path, timezone=tz, queue_path=q if q.is_absolute() else base / q,
-                      series=series, schedules=schedules)
+                      series=series, schedules=schedules, texts=texts)
 
 
 # ---------------- 队列 ----------------
@@ -146,22 +158,37 @@ def _parse(v: Any) -> Optional[datetime]:
 # ---------------- 文案草稿 ----------------
 
 def draft_title(src: SourceVideo) -> str:
-    t = src.title.split("｜")[0].split("|")[0].strip()
+    t = re.sub(r"\s*#\S+", "", src.title)          # 去掉标题里的 #话题
+    t = t.split("｜")[0].split("|")[0].strip()
     if len(t) <= XHS_TITLE_MAX:
         return t
+    # 太长：试着只留第一句问句，如「七座桥每座只走一次，能走完吗？」
+    for mark in ("？", "！"):
+        i = t.find(mark)
+        if 0 < i < XHS_TITLE_MAX:
+            return t[:i + 1]
     movie = str(src.extra.get("movie") or "")
     if movie and len(movie) + 2 <= XHS_TITLE_MAX:
         return f"《{movie}》"
     return t  # 太长，标记为待改
 
 
-def draft_description(src: SourceVideo) -> str:
+def draft_description(src: SourceVideo, collection: str = "") -> str:
     d = src.description
     for cut in ("⏱", "📝", "{chapters}"):
         i = d.find(cut)
         if i > 0:
             d = d[:i]
-    d = re.sub(r"\n{3,}", "\n\n", d).strip()
+    lines = []
+    for line in d.splitlines():
+        if "完整版" in line and src.extra.get("kind") == "short":
+            where = f"，在合集「{collection}」里" if collection else ""
+            lines.append(f"▶ 完整版 MV《{src.extra.get('movie', '')}》{where}")
+            continue
+        if "youtu" in line or re.fullmatch(r"(\s*#\S+)+\s*", line):
+            continue                                     # 去掉 YouTube 链接和整行话题
+        lines.append(line)
+    d = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
     return d[:XHS_DESC_MAX]
 
 
@@ -189,10 +216,15 @@ def sync(cfg: DistConfig, items: dict[str, dict], found: list[SourceVideo]) -> l
         if item is None:
             item = {"series": src.series, "video": str(src.video),
                     "cover": str(src.cover) if src.cover else None, "youtube": yt}
+            if src.extra.get("group"):
+                item["group"] = src.extra["group"]
+            if src.extra.get("after"):
+                item["after"] = src.extra["after"]
             for p, pset in s.platforms.items():
                 entry = {"at": None, "status": PLANNED, "title": draft_title(src),
-                         "description": draft_description(src),
+                         "description": draft_description(src, str(pset.get("collection") or "")),
                          "topics": list(pset.get("topics") or [])}
+                entry.update(cfg.texts.get(p, {}).get(src.key) or {})
                 if text_problems(entry):
                     entry["status"] = NEEDS_EDIT
                 item[p] = entry
@@ -201,6 +233,14 @@ def sync(cfg: DistConfig, items: dict[str, dict], found: list[SourceVideo]) -> l
         else:
             item["youtube"] = yt
             item["video"] = str(src.video)
+            # 之前标成「待改文案」的，如果现在文案文件里有了，就补上
+            for p in s.platforms:
+                e = item.get(p)
+                over = cfg.texts.get(p, {}).get(src.key)
+                if e and over and e.get("status") == NEEDS_EDIT:
+                    e.update(over)
+                    if not text_problems(e):
+                        e["status"] = PLANNED
     return added
 
 
@@ -226,8 +266,25 @@ def assign_slots(cfg: DistConfig, items: dict[str, dict], platform: str, now: da
     def yt_at(k: str) -> datetime:
         return _parse(items[k]["youtube"].get("at")) or datetime.max
 
+    def order(k: str):
+        # 同一首歌的 MV 和 Short 排在一起，MV 在前
+        g = items[k].get("group")
+        base = yt_at(g) if g in items else yt_at(k)
+        return (base, g or k, 1 if items[k].get("after") else 0)
+
+    def after_ok(k: str, day: date) -> bool:
+        # Short 要等它的完整 MV 在这个平台排好、而且排在更早的一天
+        a = items[k].get("after")
+        if not a or a not in items:
+            return True
+        e = items[a].get(platform) or {}
+        if e.get("status") == SKIP:
+            return True
+        at = _parse(e.get("at"))
+        return bool(at) and at.date() < day
+
     for k in waiting:
-        waiting[k].sort(key=yt_at)
+        waiting[k].sort(key=order)
 
     day = max(sch.start or now.date(), now.date())
     result = []
@@ -245,7 +302,8 @@ def assign_slots(cfg: DistConfig, items: dict[str, dict], platform: str, now: da
             i = order.index(last)
             order = order[i + 1:] + order[:i + 1]
         for series in order:
-            cands = [k for k in waiting[series] if not sch.not_before_youtube or yt_at(k) <= slot]
+            cands = [k for k in waiting[series]
+                     if (not sch.not_before_youtube or yt_at(k) <= slot) and after_ok(k, day)]
             if cands:
                 k = cands[0]
                 waiting[series].remove(k)
