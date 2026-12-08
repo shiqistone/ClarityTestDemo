@@ -30,14 +30,21 @@ SEL = {
     "editor": ["div.tiptap.ProseMirror", ".ql-editor", "[contenteditable='true']"],
     "topic_suggestion": ["#creator-editor-topic-container .item", ".publish-topic-item",
                          "[class*='topic'] [class*='item']"],
-    "cover_button": ["text=设置封面", "text=修改封面", "text=编辑封面", "text=选择封面"],
-    "cover_upload_tab": ["text=上传封面", "text=本地上传"],
-    "cover_file_input": [".el-dialog input[type=file]", "[role=dialog] input[type=file]",
+    # 封面（2026-12-08 在 RedNote 发布页核对过）：左边大封面框悬停出现「编辑封面」，
+    # 点开是 d-modal 对话框，页签「截取封面 / 上传封面」，上传后点底部红色「确定」
+    "cover_button": [".cover-plugin-preview .cover-edit-entry", "text=编辑封面", "text=设置封面",
+                     "text=修改封面", "text=选择封面"],
+    "cover_box": [".cover-plugin-preview .cover .default", ".cover-plugin-preview .cover"],
+    "cover_upload_tab": [".d-modal-content >> text=上传封面", "text=上传封面", "text=本地上传"],
+    "cover_file_input": [".d-modal-content input[type=file][accept*='image']",
+                         ".el-dialog input[type=file]", "[role=dialog] input[type=file]",
                          "input[type=file][accept*='image']"],
-    "cover_confirm": ["[role=dialog] button:has-text('确定')", "button:has-text('确定')",
-                      "button:has-text('完成')"],
-    # 「合集」那一行，点开后列出已有合集（2026-12-08 在 RedNote 发布页看到，下拉内容未验证）
-    "collection_row": ["text=合集", "[class*='collection']"],
+    "cover_confirm": [".d-modal-footer button.btn-confirm", ".d-modal-footer button:has-text('确定')",
+                      "[role=dialog] button:has-text('确定')", "button:has-text('完成')"],
+    # 「合集」一栏：右边「选择 ▾」按钮，点开是贴在下面的小下拉，列出已有合集名字，最底下一个「创建」按钮
+    # 页面刚加载时按钮可能先显示「创建」，合集列表加载完才变成「选择」
+    "collection_row": [".collection-plugin-wrapper"],
+    "collection_button": [".collection-plugin-wrapper .collection-plugin-button"],
     "schedule_toggle": [".post-time-switch-container .d-switch", "text=定时发布"],
     "schedule_input": ["input[placeholder='选择日期和时间']", "input[placeholder*='日期']","input[placeholder*='时间']",
                        ".date-picker input", ".el-date-editor input"],
@@ -216,27 +223,52 @@ class XiaohongshuUploader(Uploader):
         page.wait_for_timeout(300)
 
     def _set_cover(self, page: Page, post: VideoPost) -> None:
-        find(page, "cover_button").click()
-        page.wait_for_timeout(1000)
+        # 「编辑封面」只在鼠标悬停封面框时显示，先悬停再点
+        try:
+            find(page, "cover_box", timeout=5000).hover()
+            page.wait_for_timeout(500)
+        except PWTimeout:
+            pass
+        find(page, "cover_button", state="attached").click(force=True)
+        page.wait_for_timeout(1500)
         if exists(page, "cover_upload_tab", timeout=3000):
             find(page, "cover_upload_tab").click()
+            page.wait_for_timeout(1000)
         find(page, "cover_file_input", state="attached").set_input_files(str(post.cover))
-        page.wait_for_timeout(3000)
+        page.wait_for_timeout(4000)
         find(page, "cover_confirm").click()
-        page.wait_for_timeout(1500)
+        try:
+            page.locator(".d-modal-footer").first.wait_for(state="hidden", timeout=15_000)
+        except PWTimeout:
+            raise RuntimeError("点了封面「确定」但对话框没关，请看截图")
+        page.wait_for_timeout(1000)
 
     def _set_collection(self, page: Page, name: str) -> None:
         """在发布页「合集」一栏选中已有的合集。合集要事先在 App 或网页里建好、名字一字不差。
         找不到就报错不发布，免得两个系列混在一起。"""
-        find(page, "collection_row").click()
+        row = find(page, "collection_row")
+        row.scroll_into_view_if_needed()
+        btn = find(page, "collection_button")
+        # 等合集列表加载完（按钮从「创建」变成「选择」）；一直是「创建」说明账号里没有合集，不能点，点了会新建
+        for _ in range(20):
+            if "选择" in btn.inner_text():
+                break
+            page.wait_for_timeout(500)
+        else:
+            raise RuntimeError(f"账号里还没有合集，请先在 RedNote 里建好「{name}」（名字要一字不差）")
+        btn.click()
         page.wait_for_timeout(1000)
-        opt = page.get_by_text(name, exact=True)
+        # 下拉挂在页面末尾，名字可能和账号名、正文重复，所以取最后一个可见的
+        opt = page.get_by_text(name, exact=True).locator("visible=true")
         try:
             opt.last.wait_for(state="visible", timeout=5000)
         except PWTimeout:
+            page.keyboard.press("Escape")
             raise RuntimeError(f"合集里没找到「{name}」，请先在 RedNote 里建好这个合集（名字要一字不差）")
         opt.last.click()
         page.wait_for_timeout(800)
+        if name not in row.inner_text():
+            raise RuntimeError(f"选了合集「{name}」但「合集」一栏没显示它，请看截图")
 
     def _set_schedule(self, page: Page, post: VideoPost) -> None:
         assert post.schedule_at is not None
