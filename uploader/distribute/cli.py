@@ -116,6 +116,52 @@ def cmd_run(cfg: DistConfig, platform: str, publish: bool, headless: bool, slow:
     return 0
 
 
+def cmd_status(cfg: DistConfig, platform: str, headless: bool) -> int:
+    """读平台笔记管理，列出每条笔记的审核状态；未通过的打印原因。
+    能按标题对上队列的，把 review 写进 dist_queue.yaml（rednote.review: 状态 / 原因 / 笔记 ID / 查看时间）。"""
+    from playwright.sync_api import sync_playwright
+
+    from ..platforms import PLATFORMS
+    from ..platforms.xiaohongshu import fetch_notes
+
+    cls = PLATFORMS.get(platform)
+    if cls is None or not hasattr(cls, "note_manager_url"):
+        print(f"还不支持查看 {platform} 的审核状态", file=sys.stderr)
+        return 2
+    with sync_playwright() as pw:
+        notes = fetch_notes(cls(pw, headless=headless, timezone=cfg.timezone))
+    items = load_queue(cfg.queue_path)
+    by_title = {}
+    for k, it in items.items():
+        e = it.get(platform) or {}
+        if e.get("title"):
+            by_title.setdefault(e["title"], k)
+    now = _now(cfg).strftime("%Y-%m-%d %H:%M")
+    notes.sort(key=lambda n: n.get("schedule_ts") or n.get("visible_time") or 0)
+    print(f"\n== {platform} 笔记审核状态（共 {len(notes)} 条）==")
+    rejected = []
+    for n in notes:
+        ts = n.get("schedule_ts")
+        when = (datetime.fromtimestamp(ts, cfg.tz).strftime("%Y-%m-%d %H:%M") + " 定时") if ts else (n.get("time", "") + " 北京")
+        k = by_title.get(n["display_title"])
+        print(f"  {n['review']:4}  {when:22}  {n['display_title']}" + ("" if k else "   （队列里没有）"))
+        if n["review"] == "未通过":
+            rejected.append(n)
+            for line in (n.get("reason") or "（平台没写原因）").splitlines():
+                print(f"          原因：{line}")
+        if k:
+            review = {"state": n["review"], "note_id": n["id"], "checked_at": now}
+            if n.get("reason"):
+                review["reason"] = n["reason"]
+            items[k][platform]["review"] = review
+    save_queue(cfg.queue_path, items)
+    if rejected:
+        print(f"\n有 {len(rejected)} 条未通过。在笔记管理里点「查看修改建议」→「修改笔记」改正文后重新提交，"
+              f"定时和合集会保留；改好后把 {cfg.queue_path.name} 里对应的 description 也改掉。")
+    print(f"\n审核状态已写进：{cfg.queue_path}")
+    return 1 if rejected else 0
+
+
 def main(args) -> int:
     try:
         cfg = load_config(args.config)
@@ -126,4 +172,6 @@ def main(args) -> int:
         return cmd_plan(cfg)
     if args.dist_cmd == "show":
         return cmd_show(cfg)
+    if args.dist_cmd == "status":
+        return cmd_status(cfg, args.platform, args.headless)
     return cmd_run(cfg, args.platform, args.publish, args.headless, args.slow, args.limit)

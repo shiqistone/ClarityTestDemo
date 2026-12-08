@@ -82,6 +82,7 @@ class XiaohongshuUploader(Uploader):
     logged_in_marker = "creator.xiaohongshu.com"
 
     publish_url = PUBLISH_URL
+    note_manager_url = "https://creator.xiaohongshu.com/new/note-manager"
     upload_timeout_ms = 15 * 60 * 1000  # 大视频转码可能很慢
 
     def upload(self, posts: list[VideoPost], publish: bool, on_done=None) -> None:
@@ -194,7 +195,9 @@ class XiaohongshuUploader(Uploader):
         if actual != expected or bar.get_attribute("submit-disabled") != "false":
             raise RuntimeError(f"发布按钮状态不对（文字 {actual!r}，应为 {expected!r}），没有点击")
         box = bar.bounding_box()
-        page.mouse.click(box["x"] + box["width"] / 2 + 72, box["y"] + box["height"] / 2)
+        # 修改已有笔记（publish/update 页）底部只有一个按钮，居中；新发布页是「暂存离开」+「发布」两个
+        dx = 0 if "publish/update" in page.url else 72
+        page.mouse.click(box["x"] + box["width"] / 2 + dx, box["y"] + box["height"] / 2)
 
     def _wait_upload(self, page: Page) -> None:
         deadline = time.monotonic() + self.upload_timeout_ms / 1000
@@ -294,3 +297,67 @@ class RednoteUploader(XiaohongshuUploader):
     login_url = "https://creator.rednote.com/login?source=official"
     logged_in_marker = "creator.rednote.com"
     publish_url = "https://creator.rednote.com/publish/publish?source=official"
+    note_manager_url = "https://creator.rednote.com/new/note-manager"
+
+
+# ---------- 审核状态 ----------
+# 笔记管理接口 /api/galaxy/v2/creator/note/user/posted 返回的 tab_status（2026-12-08 在 RedNote 上对照页签核对）
+REVIEW_STATES = {1: "已发布", 2: "审核中", 3: "未通过", 4: "定时发布"}
+
+
+def fetch_notes(uploader: "XiaohongshuUploader") -> list[dict]:
+    """打开笔记管理，依次切换各页签并滚到底，收集接口返回的全部笔记。只看，不点编辑/删除。
+    每条加上 review（中文状态）；未通过的 reason 来自「查看修改建议」里的同一份文字（modify_advice）。"""
+    ctx = uploader._new_context(use_state=True)
+    page = ctx.new_page()
+    hits = []
+    page.on("response", lambda r: hits.append(r) if "note/user/posted" in r.url else None)
+    try:
+        for attempt in range(5):
+            try:
+                page.goto(uploader.note_manager_url, wait_until="domcontentloaded", timeout=60_000)
+                break
+            except Exception:
+                if attempt == 4:
+                    raise
+                page.wait_for_timeout(10_000)
+        page.wait_for_timeout(6000)
+        if "login" in page.url:
+            raise LoginExpired(f"登录已失效，请重新运行：python -m uploader login {uploader.name}")
+
+        def scroll_to_end() -> None:
+            for _ in range(8):
+                page.mouse.move(670, 600)
+                page.mouse.wheel(0, 3000)
+                page.evaluate("() => document.querySelectorAll('*').forEach(e => {"
+                              " if (e.scrollHeight > e.clientHeight + 50) e.scrollTop = e.scrollHeight })")
+                page.wait_for_timeout(2000)
+
+        scroll_to_end()
+        for tab in REVIEW_STATES.values():
+            try:
+                page.get_by_text(tab, exact=True).first.click(timeout=5000)
+            except PWTimeout:
+                continue
+            page.wait_for_timeout(3000)
+            scroll_to_end()
+        notes: dict[str, dict] = {}
+        for r in hits:
+            try:
+                for n in r.json()["data"]["notes"]:
+                    notes[n["id"]] = n
+            except Exception:
+                pass
+    finally:
+        ctx.browser.close()
+    out = []
+    for n in notes.values():
+        n = dict(n)
+        n["review"] = REVIEW_STATES.get(n.get("tab_status"), f"未知({n.get('tab_status')})")
+        sp = n.get("schedule_post_time") or 0
+        n["schedule_ts"] = sp / 1000 if sp > 1e11 else (sp or None)
+        if n.get("tab_status") == 3:
+            parts = [n.get("punish_reason") or "", n.get("modify_advice") or "", n.get("permission_msg") or ""]
+            n["reason"] = "\n".join(p for p in parts if p and p != "/").strip()
+        out.append(n)
+    return out
