@@ -36,11 +36,16 @@ def load_app(app_file: Path = APP_FILE) -> tuple[str, str]:
     key = os.environ.get("TIKTOK_CLIENT_KEY")
     secret = os.environ.get("TIKTOK_CLIENT_SECRET")
     if key and secret:
-        return key, secret
+        return key.strip(), secret.strip()
     if app_file.is_file():
-        d = json.loads(app_file.read_text(encoding="utf-8"))
-        if d.get("client_key") and d.get("client_secret"):
-            return d["client_key"], d["client_secret"]
+        d = json.loads(app_file.read_text(encoding="utf-8-sig"))  # 记事本可能带 BOM
+        key, secret = str(d.get("client_key", "")).strip(), str(d.get("client_secret", "")).strip()
+        if any(not v.isascii() or " " in v for v in (key, secret)):
+            raise AuthError(f"{app_file} 里还是占位文字或带了空格，请粘贴沙盒页面上的 Client key / Client secret")
+        if key and secret:
+            if not key.startswith("sb"):
+                print("提醒：沙盒的 Client key 一般以 sb 开头；你填的可能是 Production 的 key，未审核的应用用不了。")
+            return key, secret
     raise AuthError(
         f"找不到 TikTok 应用的 client_key/client_secret。\n"
         f"请在本机新建 {app_file}，内容：{{\"client_key\": \"...\", \"client_secret\": \"...\"}}\n"
