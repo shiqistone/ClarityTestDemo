@@ -1,0 +1,17 @@
+# 复制成项目根目录下的 tiktok.yaml 再改（tiktok.yaml 不会提交到 git）
+# TikTok API 只能把视频传进你的草稿箱，文案和发布时间要你在 App 里最后确认，
+# 所以这里的 planned_at 只是提醒你哪天发，会写进 tiktok_captions.md。
+timezone: Europe/Vienna
+
+posts:
+  - video: media/demo1.mp4          # mp4 / mov / webm
+    title: Folding paper to the Moon
+    description: How many folds would it take? A math rap.
+    topics: [math, music, science]   # 不用写 #，会拼在文案最后
+    planned_at: 2026-12-20 18:00
+
+  # 也可以直接写整段文案（会忽略 title/description/topics）。
+  # 写在同一行时要加引号，否则 YAML 会把 # 后面当成注释；用 | 换行写就不用。
+  - video: media/demo2.mp4
+    caption: |
+      One number, one sky. #math #shorts

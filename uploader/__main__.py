@@ -10,6 +10,12 @@
   python -m uploader dist run                       # 演练：把近 14 天要发的填进 RedNote，不提交
   python -m uploader dist run --publish             # 真的交给 RedNote 定时发布
   python -m uploader dist status                    # 查 RedNote 审核状态，未通过的打印原因
+
+TikTok（官方 API，传到草稿箱，见 README「TikTok」）：
+  python -m uploader tiktok login                   # 授权一次
+  python -m uploader tiktok upload tiktok.yaml      # 演练：列出会传哪些
+  python -m uploader tiktok upload tiktok.yaml --send
+  python -m uploader tiktok status
 """
 
 from __future__ import annotations
@@ -54,7 +60,14 @@ def main(argv: list[str] | None = None) -> int:
     p_status.add_argument("--platform", default="rednote")
     p_status.add_argument("--headless", action="store_true")
 
+    from .tiktok.cli import add_parser as add_tiktok
+    add_tiktok(sub)
+
     args = ap.parse_args(argv)
+
+    if args.cmd == "tiktok":
+        from .tiktok.cli import main as tiktok_main
+        return tiktok_main(args)
 
     if args.cmd == "dist":
         from .distribute.cli import main as dist_main
