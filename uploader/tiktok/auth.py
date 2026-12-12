@@ -22,6 +22,8 @@ TOKEN_FILE = AUTH_DIR / "tiktok_token.json"
 # 要在 TikTok 开发者后台 Login Kit → Desktop 的 Redirect URI 里原样填这个
 REDIRECT_PORT = 3455
 REDIRECT_URI = f"http://127.0.0.1:{REDIRECT_PORT}/callback/"
+# 备用：后台只允许 https 回调时，用 GitHub Pages 上的页面显示授权结果，你复制回命令行
+PAGES_REDIRECT_URI = "https://shiqistone.github.io/ClarityTestDemo/callback/"
 
 REFRESH_MARGIN = 10 * 60  # access token 剩不到 10 分钟就刷新
 
@@ -70,6 +72,38 @@ def access_token(client: Client, token_file: Path = TOKEN_FILE, now: Optional[fl
     return new["access_token"]
 
 
+def parse_pasted(text: str) -> dict:
+    """从粘贴回来的回调网址（或其中的查询串）里取出 code/state/error。"""
+    text = text.strip()
+    query = urllib.parse.urlparse(text).query if "?" in text else text
+    return {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}
+
+
+def _finish(client: Client, result: dict, state: str, redirect_uri: str, verifier: str) -> dict:
+    if not result:
+        raise AuthError("等待授权超时")
+    if result.get("state") != state:
+        raise AuthError("授权回调的 state 不匹配，已忽略（可能不是本次登录）")
+    if "code" not in result:
+        raise AuthError(f"授权失败：{result.get('error')} {result.get('error_description', '')}")
+    tok = client.exchange_code(result["code"], redirect_uri, verifier)
+    if "video.upload" not in tok.get("scope", ""):
+        raise AuthError(f"授权里没有 video.upload 权限（拿到的是 {tok.get('scope')}），请检查开发者后台的产品和权限")
+    save_token(tok)
+    return tok
+
+
+def login_paste(client: Client, redirect_uri: str = PAGES_REDIRECT_URI, read=input) -> dict:
+    """备用登录：回调到 https 页面，页面显示结果，你把整段复制回来。"""
+    verifier = new_code_verifier()
+    state = secrets.token_urlsafe(16)
+    url = authorize_url(client.client_key, redirect_uri, state, verifier)
+    print("请在打开的浏览器里登录 TikTok 并点「授权」。如果浏览器没自动打开，复制这个链接：\n" + url)
+    webbrowser.open(url)
+    text = read("授权后页面上会显示一段网址，复制过来粘贴到这里，按回车：\n> ")
+    return _finish(client, parse_pasted(text), state, redirect_uri, verifier)
+
+
 def login(client: Client, timeout_s: int = 300) -> dict:
     """打开浏览器让你在 TikTok 官方页面授权，本机 127.0.0.1:3455 接收回调。"""
     verifier = new_code_verifier()
@@ -104,14 +138,4 @@ def login(client: Client, timeout_s: int = 300) -> dict:
             srv.handle_request()
     finally:
         srv.server_close()
-    if not result:
-        raise AuthError("等待授权超时")
-    if result.get("state") != state:
-        raise AuthError("授权回调的 state 不匹配，已忽略（可能不是本次登录）")
-    if "code" not in result:
-        raise AuthError(f"授权失败：{result.get('error')} {result.get('error_description', '')}")
-    tok = client.exchange_code(result["code"], REDIRECT_URI, verifier)
-    if "video.upload" not in tok.get("scope", ""):
-        raise AuthError(f"授权里没有 video.upload 权限（拿到的是 {tok.get('scope')}），请检查开发者后台的产品和权限")
-    save_token(tok)
-    return tok
+    return _finish(client, result, state, REDIRECT_URI, verifier)

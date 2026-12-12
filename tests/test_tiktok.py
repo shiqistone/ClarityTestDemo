@@ -155,3 +155,22 @@ def test_token_refresh(tmp_path):
     assert auth.access_token(C(), f, now=2000) == "old"
     assert auth.access_token(C(), f, now=1000 + 86400) == "new"
     assert json.loads(f.read_text())["refresh_token"] == "r2"
+
+
+def test_login_paste(tmp_path, monkeypatch):
+    monkeypatch.setattr(auth.secrets, "token_urlsafe", lambda n: "ST")
+    monkeypatch.setattr(auth.webbrowser, "open", lambda u: None)
+    saved = {}
+    monkeypatch.setattr(auth, "save_token", lambda tok, f=None: saved.update(tok))
+
+    class C:
+        client_key = "ck"
+        def exchange_code(self, code, ru, v):
+            assert code == "AB*C" and ru == auth.PAGES_REDIRECT_URI and len(v) >= 43
+            return {"access_token": "a", "scope": "user.info.basic,video.upload"}
+
+    pasted = auth.PAGES_REDIRECT_URI + "?code=AB%2AC&scopes=video.upload&state=ST"
+    auth.login_paste(C(), read=lambda prompt: pasted)
+    assert saved["access_token"] == "a"
+    with pytest.raises(auth.AuthError, match="state"):
+        auth.login_paste(C(), read=lambda prompt: pasted.replace("ST", "XX"))

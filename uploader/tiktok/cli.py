@@ -1,6 +1,6 @@
 """python -m uploader tiktok ...
 
-  login                     在 TikTok 官方页面授权（一次，之后自动续期一年）
+  login [--paste]           在 TikTok 官方页面授权（一次，之后自动续期一年）
   check tiktok.yaml         只校验清单
   upload tiktok.yaml        演练：列出这次会传哪几条，不上传
   upload tiktok.yaml --send 真的传进你的 TikTok 草稿箱（收件箱）
@@ -33,7 +33,9 @@ DAILY_PENDING_MAX = 5
 def add_parser(sub) -> None:
     p = sub.add_parser("tiktok", help="TikTok：用官方 API 传到草稿箱")
     s = p.add_subparsers(dest="tt_cmd", required=True)
-    s.add_parser("login", help="在 TikTok 官方页面授权")
+    lg = s.add_parser("login", help="在 TikTok 官方页面授权")
+    lg.add_argument("--paste", action="store_true",
+                    help="备用方式：回调到 GitHub Pages 页面，再把页面上的网址粘贴回来")
     c = s.add_parser("check", help="只校验清单"); c.add_argument("manifest", type=Path)
     u = s.add_parser("upload", help="传到草稿箱（默认演练）")
     u.add_argument("manifest", type=Path)
@@ -97,7 +99,7 @@ def _main(args) -> int:
 
     if args.tt_cmd == "login":
         client = make_client()
-        tok = auth.login(client)
+        tok = auth.login_paste(client) if args.paste else auth.login(client)
         print(f"授权成功，权限：{tok.get('scope')}。token 存在 {auth.TOKEN_FILE}，一年内自动续期。")
         return 0
 

@@ -104,7 +104,9 @@ TikTok 走**官方 Content Posting API**，不开浏览器、不模拟操作。�
    - 官网、服务条款、隐私政策三个网址填 GitHub Pages 上的 `docs/` 页面：
      `https://shiqistone.github.io/ClarityTestDemo/`、`.../terms.html`、`.../privacy.html`，按后台提示验证网址。
    - 添加产品 **Login Kit** 和 **Content Posting API**，权限勾 `user.info.basic`、`video.upload`。
-   - Login Kit → Desktop 的 Redirect URI 填：`http://127.0.0.1:3455/callback/`
+   - Login Kit 的 Redirect URI 填：`http://127.0.0.1:3455/callback/`。
+     如果后台只收 https，就填 `https://shiqistone.github.io/ClarityTestDemo/callback/`，授权时用 `python -m uploader tiktok login --paste`，
+     授权后页面会显示一段网址，复制回命令行即可。
    - 用 **Sandbox** 模式就行，在 Sandbox 里把你自己的 TikTok 账号加为 Target user，不用提交审核。
 3. 把应用的 Client key / Client secret 存到本机 `auth/tiktok_app.json`（不会提交）：
    `{"client_key": "...", "client_secret": "..."}`

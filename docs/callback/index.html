@@ -1,0 +1,15 @@
+<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>TikTok authorization</title><style>body{font-family:system-ui,sans-serif;max-width:720px;margin:40px auto;padding:0 16px;line-height:1.6}textarea{width:100%;height:110px;font-size:14px}button{font-size:16px;padding:6px 16px}</style></head><body>
+<h1>TikTok 授权</h1>
+<p id="msg">正在读取授权结果…</p>
+<textarea id="out" readonly></textarea>
+<p><button id="copy">复制</button></p>
+<p>把上面整段复制，粘贴回命令行窗口按回车。这个页面不会把任何内容发到别处。</p>
+<script>
+// 只在本页显示，不发送到任何地方
+var q = location.search, p = new URLSearchParams(q), out = document.getElementById('out'), msg = document.getElementById('msg');
+if (p.get('code')) { msg.textContent = '授权成功。'; out.value = location.href; }
+else if (p.get('error')) { msg.textContent = '授权失败：' + p.get('error') + ' ' + (p.get('error_description') || ''); }
+else { msg.textContent = '这里没有授权结果。请从命令行 python -m uploader tiktok login 开始。'; }
+history.replaceState(null, '', location.pathname);  // 从地址栏和历史里清掉 code
+document.getElementById('copy').onclick = function(){ out.select(); document.execCommand('copy'); this.textContent = '已复制'; };
+</script></body></html>
