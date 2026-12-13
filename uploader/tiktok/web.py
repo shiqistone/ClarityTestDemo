@@ -46,8 +46,8 @@ SEL = {
     "cover_confirm": ["[role=dialog] button:has-text('Confirm')", "[role=dialog] button:has-text('Save')",
                       "[role=dialog] button:has-text('Bestätigen')", "[role=dialog] button:has-text('Speichern')",
                       "[role=dialog] button:has-text('确认')", "[role=dialog] button:has-text('保存')"],
-    "schedule_radio": ["input[value='schedule']", "label:has-text('Schedule')", "label:has-text('Planen')",
-                       "label:has-text('定时')"],
+    "schedule_radio": ["input[type=radio][value='schedule']", ":text-is('Schedule')", ":text-is('Planen')",
+                       ":text-is('定时')", ":text-is('定时发布')"],
     "schedule_date": [".scheduled-picker input >> nth=1", "input[placeholder*='Date']", "input[placeholder*='Datum']"],
     "schedule_time": [".scheduled-picker input >> nth=0", "input[placeholder*='Time']", "input[placeholder*='Uhrzeit']"],
     "post_button": ["button[data-e2e='post_video_button']", "button:has-text('Schedule')",
@@ -68,6 +68,17 @@ def find(page, key: str, timeout: int = 10_000, state: str = "visible"):
         except PWTimeout as e:
             last = e
     raise PWTimeout(f"找不到元素 [{key}]，候选：{SEL[key]}") from last
+
+
+def _click(loc, what: str = "") -> None:
+    """点一下，最多等 5 秒。被别的东西挡住时 Playwright 默认会来回滚动重试 30 秒，
+    看起来像卡死，所以这里限时，不行就直接派发点击事件。"""
+    try:
+        loc.click(timeout=5000)
+    except Exception:
+        if what:
+            print(f"    {what} 被挡住，改用直接点击")
+        loc.dispatch_event("click")
 
 
 # ---------- 记录 ----------
@@ -123,20 +134,19 @@ def _snapshot(page, tag: str) -> Path:
 
 def _fill_caption(page, caption: str) -> None:
     box = find(page, "caption")
-    box.click()
+    _click(box, "文案框")
     page.keyboard.press("Control+A")   # 默认会填上文件名，先清掉
     page.keyboard.press("Delete")
-    # 话题 # 会弹出联想列表，逐个输入后按空格收起
+    # 一个字一个字地打（直接粘贴会让 TikTok 的编辑器吞掉空格）。
+    # 话题 # 会弹出联想列表，后面跟一个空格它就收起，所以最后也补一个空格。
     for i, line in enumerate(caption.split("\n")):
         if i:
             page.keyboard.press("Shift+Enter")
-        for word in re.split(r"( )", line):
-            if word.startswith("#") and len(word) > 1:
-                page.keyboard.type(word, delay=60)
-                page.wait_for_timeout(1200)
-                page.keyboard.press("Escape")
-            elif word:
-                page.keyboard.insert_text(word)
+        if line:
+            page.keyboard.type(line, delay=25)
+            if "#" in line:
+                page.keyboard.type(" ", delay=25)
+                page.wait_for_timeout(600)
 
 
 def _image_inputs(page):
@@ -153,7 +163,7 @@ def _set_cover(page, cover: Path) -> bool:
     """打开「编辑封面」后，直接把图片交给封面的文件框；只有找不到文件框时才点「上传封面」，
     而且点的时候接住文件选择框，不让 Windows 的选择文件窗口弹出来。"""
     try:
-        find(page, "cover_edit", timeout=8000).click()
+        _click(find(page, "cover_edit", timeout=8000), "编辑封面")
         page.wait_for_timeout(2000)
         done = False
         for inp in _image_inputs(page):
@@ -167,7 +177,7 @@ def _set_cover(page, cover: Path) -> bool:
             tab = find(page, "cover_upload_tab", timeout=6000)
             try:
                 with page.expect_file_chooser(timeout=5000) as fc:
-                    tab.click()
+                    _click(tab, "上传封面")
                 fc.value.set_files(str(cover))
                 done = True
             except Exception:
@@ -180,7 +190,7 @@ def _set_cover(page, cover: Path) -> bool:
         if not done:
             raise RuntimeError("没找到封面的文件框")
         page.wait_for_timeout(3000)
-        find(page, "cover_confirm", timeout=8000).click()
+        _click(find(page, "cover_confirm", timeout=8000), "封面确认")
         page.wait_for_timeout(1500)
         return True
     except Exception as e:
@@ -191,12 +201,17 @@ def _set_cover(page, cover: Path) -> bool:
 
 def _set_schedule(page, when: datetime) -> bool:
     try:
-        find(page, "schedule_radio", timeout=8000).click()
-        page.wait_for_timeout(1000)
+        radio = find(page, "schedule_radio", timeout=8000, state="attached")
+        radio.scroll_into_view_if_needed(timeout=3000)
+        _click(radio, "定时选项")
+        page.wait_for_timeout(1500)
+        if page.locator("input[type=radio][value='schedule']").count() and \
+                not page.locator("input[type=radio][value='schedule']").first.is_checked():
+            raise RuntimeError("点了 Schedule 但没选上")
         for key, value in (("schedule_date", when.strftime("%Y-%m-%d")), ("schedule_time", when.strftime("%H:%M"))):
             box = find(page, key, timeout=5000)
-            box.click()
-            box.fill(value)
+            _click(box, "日期/时间框")
+            box.fill(value, timeout=5000)
             page.keyboard.press("Enter")
             page.wait_for_timeout(500)
         return True
@@ -307,6 +322,7 @@ def run(posts: list[TikTokPost], timezone: str) -> None:
     with sync_playwright() as pw:
         ctx = _open(pw, timezone)
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        page.set_default_timeout(10_000)  # 任何一步最多等 10 秒，不再无限滚动重试
         try:
             for i, post in enumerate(todo_posts, start=1):
                 print(f"\n[{i}/{len(todo_posts)}] {post.label()}")
