@@ -139,12 +139,46 @@ def _fill_caption(page, caption: str) -> None:
                 page.keyboard.insert_text(word)
 
 
+def _image_inputs(page):
+    out = []
+    for frame in _frames(page):
+        for inp in frame.locator("input[type=file]").all():
+            accept = (inp.get_attribute("accept") or "").lower()
+            if "image" in accept or ".jpg" in accept or ".png" in accept:
+                out.append(inp)
+    return out
+
+
 def _set_cover(page, cover: Path) -> bool:
+    """打开「编辑封面」后，直接把图片交给封面的文件框；只有找不到文件框时才点「上传封面」，
+    而且点的时候接住文件选择框，不让 Windows 的选择文件窗口弹出来。"""
     try:
         find(page, "cover_edit", timeout=8000).click()
-        page.wait_for_timeout(1500)
-        find(page, "cover_upload_tab", timeout=6000).click()
-        find(page, "cover_file_input", state="attached", timeout=6000).set_input_files(str(cover))
+        page.wait_for_timeout(2000)
+        done = False
+        for inp in _image_inputs(page):
+            try:
+                inp.set_input_files(str(cover))
+                done = True
+                break
+            except Exception:
+                continue
+        if not done:
+            tab = find(page, "cover_upload_tab", timeout=6000)
+            try:
+                with page.expect_file_chooser(timeout=5000) as fc:
+                    tab.click()
+                fc.value.set_files(str(cover))
+                done = True
+            except Exception:
+                # 页签点开后才出现文件框
+                page.wait_for_timeout(1000)
+                for inp in _image_inputs(page):
+                    inp.set_input_files(str(cover))
+                    done = True
+                    break
+        if not done:
+            raise RuntimeError("没找到封面的文件框")
         page.wait_for_timeout(3000)
         find(page, "cover_confirm", timeout=8000).click()
         page.wait_for_timeout(1500)
