@@ -312,7 +312,51 @@ def fill_one(page, post: TikTokPost) -> list[str]:
     return todo
 
 
+LOCK_FILE = ROOT / "auth" / "tiktok-web.lock"
+
+
+def _alive(pid: int) -> bool:
+    """进程是否还在。Windows 上不能用 os.kill(pid, 0)，那会直接结束进程。"""
+    if os.name == "nt":
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ok = k32.GetExitCodeProcess(h, ctypes.byref(code))
+        k32.CloseHandle(h)
+        return bool(ok) and code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _lock() -> None:
+    """同一时间只允许一个网页脚本在跑，两个同时操作会重复发。"""
+    LOCK_FILE.parent.mkdir(exist_ok=True)
+    if LOCK_FILE.exists():
+        try:
+            pid = int(LOCK_FILE.read_text().strip())
+        except ValueError:
+            pid = 0
+        if pid and pid != os.getpid() and _alive(pid):
+            raise RuntimeError(f"已经有一个 TikTok 网页脚本在运行（进程 {pid}），先在那个窗口按 Ctrl+C 停掉再跑。")
+    LOCK_FILE.write_text(str(os.getpid()))
+
+
 def run(posts: list[TikTokPost], timezone: str) -> None:
+    from playwright.sync_api import sync_playwright
+    _lock()
+    try:
+        _run(posts, timezone)
+    finally:
+        LOCK_FILE.unlink(missing_ok=True)
+
+
+def _run(posts: list[TikTokPost], timezone: str) -> None:
     from playwright.sync_api import sync_playwright
     done = load_done()
     todo_posts = [p for p in posts if p.key not in done]
