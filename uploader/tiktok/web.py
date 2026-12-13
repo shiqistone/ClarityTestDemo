@@ -34,6 +34,13 @@ def _t(*words: str) -> list[str]:
 
 SEL = {
     "file_input": ["input[type=file][accept*='video']", "input[type=file]"],
+    "select_button": ["button:has-text('Select video')", "button:has-text('Select file')",
+                      "button:has-text('Video auswählen')", "button:has-text('Datei auswählen')",
+                      "button:has-text('选择视频')", "button:has-text('选择文件')",
+                      "[data-e2e='select_video_button']"],
+    # 视频开始上传后才会出现的东西：文案框或上传进度
+    "upload_started": [".public-DraftEditor-content", "[data-e2e='upload_status_container']",
+                       "div[contenteditable='true']"],
     "upload_done": ["[data-e2e='upload_status_container'] :text-matches('Uploaded|Hochgeladen|已上传', 'i')",
                     *_t("Uploaded", "Hochgeladen", "已上传")],
     "caption": [".public-DraftEditor-content[contenteditable='true']", "div[contenteditable='true']"],
@@ -168,6 +175,51 @@ def _set_schedule(page, when: datetime) -> bool:
         return False
 
 
+def _frames(page):
+    return [page.main_frame] + [f for f in page.frames if f is not page.main_frame]
+
+
+def _choose_video(page, video: Path) -> None:
+    """先像人一样点「选择视频」按钮接住文件选择框；不行再直接塞给页面（含 iframe）里的文件框。"""
+    from playwright.sync_api import TimeoutError as PWTimeout
+    for frame in _frames(page):
+        for css in SEL["select_button"]:
+            btn = frame.locator(css).first
+            try:
+                btn.wait_for(state="visible", timeout=1500)
+            except PWTimeout:
+                continue
+            try:
+                with page.expect_file_chooser(timeout=8000) as fc:
+                    btn.click()
+                fc.value.set_files(str(video))
+                if _started(page):
+                    return
+            except PWTimeout:
+                pass
+    for frame in _frames(page):
+        for css in SEL["file_input"]:
+            inp = frame.locator(css)
+            if inp.count():
+                inp.first.set_input_files(str(video))
+                if _started(page):
+                    return
+    shot = _snapshot(page, "no-upload")
+    raise RuntimeError(f"选了文件但页面没开始上传（截图 {shot}）。页面可能改版，或者要先关掉弹窗。")
+
+
+def _started(page, timeout_ms: int = 60_000) -> bool:
+    try:
+        for frame in _frames(page):
+            for css in SEL["upload_started"]:
+                if frame.locator(css).count():
+                    return True
+        find(page, "upload_started", timeout=timeout_ms, state="attached")
+        return True
+    except Exception:
+        return False
+
+
 def fill_one(page, post: TikTokPost) -> list[str]:
     """填好一条，返回需要你手动补的项目。"""
     todo = []
@@ -176,7 +228,8 @@ def fill_one(page, post: TikTokPost) -> list[str]:
     if "login" in page.url:
         raise RuntimeError("登录已失效，请先运行：python -m uploader tiktok web-login")
     print("  上传视频…")
-    find(page, "file_input", state="attached", timeout=20_000).set_input_files(str(post.video))
+    _choose_video(page, post.video)
+    print("  等待上传完成…")
     find(page, "upload_done", timeout=15 * 60 * 1000)
     print("  填写文案…")
     try:
