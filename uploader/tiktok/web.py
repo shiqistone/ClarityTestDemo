@@ -34,10 +34,6 @@ def _t(*words: str) -> list[str]:
 
 SEL = {
     "file_input": ["input[type=file][accept*='video']", "input[type=file]"],
-    "select_button": ["button:has-text('Select video')", "button:has-text('Select file')",
-                      "button:has-text('Video auswählen')", "button:has-text('Datei auswählen')",
-                      "button:has-text('选择视频')", "button:has-text('选择文件')",
-                      "[data-e2e='select_video_button']"],
     # 视频开始上传后才会出现的东西：文案框或上传进度
     "upload_started": [".public-DraftEditor-content", "[data-e2e='upload_status_container']",
                        "div[contenteditable='true']"],
@@ -179,33 +175,52 @@ def _frames(page):
     return [page.main_frame] + [f for f in page.frames if f is not page.main_frame]
 
 
+def _video_inputs(page):
+    """页面（含 iframe）里所有收视频的文件框。不收图片的那种（封面用的）排除掉。"""
+    out = []
+    for frame in _frames(page):
+        for inp in frame.locator("input[type=file]").all():
+            accept = (inp.get_attribute("accept") or "").lower()
+            if not accept or "video" in accept or ".mp4" in accept or ".mov" in accept:
+                out.append(inp)
+    return out
+
+
 def _choose_video(page, video: Path) -> None:
-    """先像人一样点「选择视频」按钮接住文件选择框；不行再直接塞给页面（含 iframe）里的文件框。"""
-    from playwright.sync_api import TimeoutError as PWTimeout
-    for frame in _frames(page):
-        for css in SEL["select_button"]:
-            btn = frame.locator(css).first
-            try:
-                btn.wait_for(state="visible", timeout=1500)
-            except PWTimeout:
-                continue
-            try:
-                with page.expect_file_chooser(timeout=8000) as fc:
-                    btn.click()
-                fc.value.set_files(str(video))
-                if _started(page):
-                    return
-            except PWTimeout:
-                pass
-    for frame in _frames(page):
-        for css in SEL["file_input"]:
-            inp = frame.locator(css)
-            if inp.count():
-                inp.first.set_input_files(str(video))
-                if _started(page):
-                    return
+    """直接把文件交给页面上的视频文件框，不点任何按钮（点按钮会弹出 Windows 的选择文件窗口）。"""
+    page.wait_for_timeout(2000)
+    inputs = _video_inputs(page)
+    print(f"    找到 {len(inputs)} 个视频文件框")
+    for inp in inputs:
+        try:
+            inp.set_input_files(str(video))
+        except Exception as e:
+            print(f"    这个文件框不接受：{str(e).splitlines()[0]}")
+            continue
+        if _started(page):
+            return
+    # 备用：模拟把文件拖进上传区域
+    print("    改用拖放方式…")
+    if _drop_file(page, video) and _started(page):
+        return
     shot = _snapshot(page, "no-upload")
-    raise RuntimeError(f"选了文件但页面没开始上传（截图 {shot}）。页面可能改版，或者要先关掉弹窗。")
+    raise RuntimeError(f"文件交给页面后没开始上传（截图 {shot}）。页面可能改版，或者有弹窗挡住。")
+
+
+def _drop_file(page, video: Path) -> bool:
+    import base64
+    data = base64.b64encode(video.read_bytes()).decode()
+    mime = "video/mp4" if video.suffix.lower() == ".mp4" else "video/quicktime"
+    return bool(page.evaluate("""([b64, name, mime]) => {
+        const bin = atob(b64); const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        const file = new File([arr], name, {type: mime});
+        const dt = new DataTransfer(); dt.items.add(file);
+        const zone = document.querySelector("[class*='upload'] [class*='drag'], [class*='upload-card'], [class*='uploader'], input[type=file]")?.closest('div') || document.body;
+        for (const t of ['dragenter', 'dragover', 'drop'])
+            zone.dispatchEvent(new DragEvent(t, {bubbles: true, cancelable: true, dataTransfer: dt}));
+        return true;
+    }""", [data, video.name, mime]))
 
 
 def _started(page, timeout_ms: int = 60_000) -> bool:
