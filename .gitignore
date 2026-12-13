@@ -12,3 +12,8 @@ __pycache__/
 # 你自己的分发配置和队列
 distribute.yaml
 dist_queue.yaml
+# TikTok 授权记录和文案清单
+tiktok.yaml
+tiktok_uploads.json
+tiktok_captions.md
+tiktok_web_done.json
