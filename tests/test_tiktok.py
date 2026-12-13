@@ -174,3 +174,28 @@ def test_login_paste(tmp_path, monkeypatch):
     assert saved["access_token"] == "a"
     with pytest.raises(auth.AuthError, match="state"):
         auth.login_paste(C(), read=lambda prompt: pasted.replace("ST", "XX"))
+
+
+def test_cover_and_schedule_window(tmp_path):
+    from uploader.tiktok.manifest import schedule_problems
+    (tmp_path / "a.mp4").write_bytes(b"x")
+    (tmp_path / "c.jpg").write_bytes(b"x")
+    p = tmp_path / "t.yaml"
+    p.write_text("""
+posts:
+  - {key: soon, video: a.mp4, caption: x, cover: c.jpg, planned_at: 2026-12-13 12:05}
+  - {key: ok, video: a.mp4, caption: x, planned_at: 2026-12-15 20:00}
+  - {key: far, video: a.mp4, caption: x, planned_at: 2026-12-30 20:00}
+  - {key: none, video: a.mp4, caption: x}
+""", encoding="utf-8")
+    m = load_tiktok_manifest(p)
+    assert m.posts[0].cover == tmp_path / "c.jpg"
+    probs = schedule_problems(m.posts, datetime(2026, 12, 13, 12, 0))
+    assert [x.split("：")[0] for x in probs] == ["soon", "far"]
+
+
+def test_web_done_record(tmp_path):
+    from uploader.tiktok import web
+    f = tmp_path / "d.json"
+    web.mark_done("A1", datetime(2026, 12, 14, 20, 0), f)
+    assert web.load_done(f)["A1"]["scheduled_for"] == "2026-12-14 20:00"

@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
 
@@ -25,6 +25,7 @@ class TikTokPost:
     caption: str                     # 最终要贴进 TikTok 的整段文案（含 #话题）
     planned_at: Optional[datetime]   # 打算什么时候公开；API 不能定时，到时你在 App 里发或设定时
     key: str                         # 用来记“传过没有”，默认是视频文件名
+    cover: Optional[Path] = None     # 网页填表时用的封面图（API 草稿用不到）
 
     def label(self) -> str:
         return f"{self.video.name}"
@@ -48,6 +49,24 @@ def build_caption(title: str, description: str, topics: list[str]) -> str:
 def caption_length(text: str) -> int:
     # 官方按 UTF-16 计数，emoji 算 2
     return len(text.encode("utf-16-le")) // 2
+
+
+# TikTok Studio 网页定时：最早约 15 分钟后，最晚 10 天内
+SCHEDULE_MIN = timedelta(minutes=15)
+SCHEDULE_MAX = timedelta(days=10)
+
+
+def schedule_problems(posts: list["TikTokPost"], now: datetime) -> list[str]:
+    out = []
+    for p in posts:
+        if p.planned_at is None:
+            continue
+        d = p.planned_at - now
+        if d < SCHEDULE_MIN:
+            out.append(f"{p.key}：定时 {p.planned_at:%Y-%m-%d %H:%M} 距现在不到 15 分钟或已过去")
+        elif d > SCHEDULE_MAX:
+            out.append(f"{p.key}：定时 {p.planned_at:%Y-%m-%d %H:%M} 超过 10 天，TikTok 网页定不了，到时再填")
+    return out
 
 
 def load_tiktok_manifest(path: Path, check_files: bool = True) -> TikTokManifest:
@@ -93,11 +112,20 @@ def load_tiktok_manifest(path: Path, check_files: bool = True) -> TikTokManifest
         except ValueError as e:
             errors.append(f"{where}：{e}"); planned = None
 
+        cover = None
+        if item.get("cover"):
+            cover = Path(str(item["cover"])).expanduser()
+            cover = cover if cover.is_absolute() else base / cover
+            if cover.suffix.lower() not in {".jpg", ".jpeg", ".png"}:
+                errors.append(f"{where}：cover 要是 jpg/png：{cover.name}")
+            elif check_files and not cover.is_file():
+                errors.append(f"{where}：找不到封面文件 {cover}")
+
         key = str(item.get("key") or video.name)
         if key in seen:
             errors.append(f"{where}：和前面重复了（{key}）")
         seen.add(key)
-        posts.append(TikTokPost(video=video, caption=caption, planned_at=planned, key=key))
+        posts.append(TikTokPost(video=video, caption=caption, planned_at=planned, key=key, cover=cover))
 
     if errors:
         raise ConfigError("清单有问题：\n  - " + "\n  - ".join(errors))

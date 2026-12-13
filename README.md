@@ -124,6 +124,23 @@ python -m uploader tiktok status                   # 查处理状态
 
 传过的会记在 `tiktok_uploads.json`，不会重复传；有 `planned_at` 的按时间先后传。
 
+### 网页方式：填好后你自己点「定时发布」（不进草稿箱）
+
+脚本打开 TikTok Studio，上传视频、填文案、设封面（`cover`）、选定时（`planned_at`），然后**停住**，
+最后的 Schedule / 定时发布按钮由你自己点。脚本从不点发布，也没有任何躲检测的处理。
+
+```bash
+pip install playwright                               # 用你电脑上的 Edge，不用 playwright install
+python -m uploader tiktok web-login                  # 第一次：在打开的窗口里自己登录 TikTok
+python -m uploader tiktok web tiktok.yaml --only A1-sunlight   # 先试一条
+python -m uploader tiktok web tiktok.yaml            # 逐条处理清单里还没定时的
+```
+
+- 定时要在 15 分钟后到 10 天内（TikTok 网页的限制），超出的会先跳过。
+- 每条填好后，你在浏览器里点完定时发布，回到命令行输入 `y`，脚本记进 `tiktok_web_done.json`，下次跳过。
+- 封面或定时没能自动填上时会提示，手动补上即可。失败会在 `logs/` 留截图。
+- 用 Chrome 的话设环境变量 `TIKTOK_BROWSER=chrome`。
+
 ## 出问题时
 
 - 失败时会在 `logs/` 留一张截图，并打印找不到的是哪个元素。

@@ -5,6 +5,10 @@
   upload tiktok.yaml        演练：列出这次会传哪几条，不上传
   upload tiktok.yaml --send 真的传进你的 TikTok 草稿箱（收件箱）
   status                    查已传视频的处理状态
+
+网页方式（不进草稿箱，填好后你自己点定时发布）：
+  web-login                 打开浏览器，你自己登录 TikTok 一次
+  web tiktok.yaml           逐条在 TikTok Studio 填好视频、文案、封面、定时，停住等你点
 """
 
 from __future__ import annotations
@@ -42,6 +46,10 @@ def add_parser(sub) -> None:
     u.add_argument("--send", action="store_true", help="真的上传（默认只列出不上传）")
     u.add_argument("--limit", type=int, default=DAILY_PENDING_MAX, help="这次最多传几条")
     s.add_parser("status", help="查已传视频的处理状态")
+    s.add_parser("web-login", help="网页方式：打开浏览器，你自己登录 TikTok 一次")
+    w = s.add_parser("web", help="网页方式：在 TikTok Studio 填好视频/文案/封面/定时，停住等你点发布")
+    w.add_argument("manifest", type=Path)
+    w.add_argument("--only", nargs="*", help="只处理这些 key")
 
 
 # ---------- 记录 ----------
@@ -87,6 +95,24 @@ def main(args) -> int:
 
 
 def _main(args) -> int:
+    if args.tt_cmd == "web-login":
+        from . import web
+        web.login()
+        return 0
+
+    if args.tt_cmd == "web":
+        from . import web
+        from .manifest import schedule_problems
+        m = load_tiktok_manifest(args.manifest)
+        posts = [p for p in m.posts if not args.only or p.key in args.only]
+        bad = schedule_problems(posts, datetime.now())
+        if bad:
+            print("这些条目的定时有问题，先跳过：\n  - " + "\n  - ".join(bad))
+            bad_keys = {b.split("：")[0] for b in bad}
+            posts = [p for p in posts if p.key not in bad_keys]
+        web.run(posts, m.timezone)
+        return 0
+
     if args.tt_cmd == "check":
         m = load_tiktok_manifest(args.manifest)
         for w in m.warnings:
